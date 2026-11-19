@@ -128,27 +128,8 @@ function buscarCodigoNetflix(targetEmail, rawActionType) {
     }
   }
 
-  // Intento 3: Búsqueda general de Netflix con keywords de la acción
-  if (!threads || threads.length === 0) {
-    try {
-      const q3 = `(${CONFIG.NETFLIX_FROM}) ${keywords}`.trim();
-      Logger.log("Búsqueda 3 (general con keywords): " + q3);
-      threads = GmailApp.search(q3, 0, 10);
-    } catch (e3) {
-      Logger.log("Error búsqueda 3: " + e3.message);
-    }
-  }
-
-  // Intento 4: Todos los correos recientes de Netflix
-  if (!threads || threads.length === 0) {
-    try {
-      const q4 = `(${CONFIG.NETFLIX_FROM})`.trim();
-      Logger.log("Búsqueda 4 (últimos correos Netflix): " + q4);
-      threads = GmailApp.search(q4, 0, 10);
-    } catch (e4) {
-      Logger.log("Error búsqueda 4: " + e4.message);
-    }
-  }
+  // NOTA: Se eliminaron búsquedas globales sin destinatario (Intentos 3 y 4) 
+  // para evitar extraer códigos de cuentas ajenas.
 
   if (!threads || threads.length === 0) {
     return { 
@@ -183,15 +164,15 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
   const now = new Date().getTime();
   const isNumberCode = (requestedAction === "login_code" || requestedAction === "verification_code");
   
-  // Para enlaces: hasta 48 horas de vigencia. Para números: hasta 4 horas
-  const MAX_AGE_MS = isNumberCode ? (4 * 60 * 60 * 1000) : (48 * 60 * 60 * 1000);
+  // Para enlaces: hasta 24 horas de vigencia. Para números: estrictamente 30 minutos (los códigos OTP expiran en 15 min)
+  const MAX_AGE_MS = isNumberCode ? (30 * 60 * 1000) : (24 * 60 * 60 * 1000);
 
   const cleanTarget = targetEmail.trim().toLowerCase();
   const baseEmail = cleanTarget.includes("+") 
     ? (cleanTarget.split("+")[0] + "@" + cleanTarget.split("@")[1]) 
     : cleanTarget;
 
-  // PASADA 1: Búsqueda en mensajes recientes
+  // Búsqueda estricta en mensajes recientes asegurando que pertenezca al destinatario objetivo
   for (let i = 0; i < recentMessages.length; i++) {
     const message = recentMessages[i];
     const msgDate = message.getDate().getTime();
@@ -206,15 +187,14 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
     const htmlBody = message.getBody() || "";
     const subject = message.getSubject() || "";
 
-    // Validación de destinatario flexible (especial para embudos de reenvío multicuenta):
+    // Validación de destinatario (especial para embudos de reenvío multicuenta):
     // Verifica To, cuerpo, HTML, enlaces codificados o cabeceras raw del reenvío
     const urlEncodedTarget = cleanTarget.replace("@", "%40");
     let matchesTarget = rawTo.includes(cleanTarget) || 
                         body.toLowerCase().includes(cleanTarget) || 
                         htmlBody.toLowerCase().includes(cleanTarget) ||
                         htmlBody.toLowerCase().includes(urlEncodedTarget) ||
-                        (baseEmail && rawTo.includes(baseEmail)) ||
-                        (threads.length === 1);
+                        (cleanTarget.includes("+") && baseEmail && rawTo.includes(baseEmail));
 
     if (!matchesTarget) {
       try {
@@ -248,33 +228,8 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
     }
   }
 
-  // PASADA 2 (FALLBACK): Si no se encontró dentro de la ventana de tiempo, tomar el mensaje más reciente del hilo
-  for (let i = 0; i < recentMessages.length; i++) {
-    const message = recentMessages[i];
-    const body = message.getPlainBody() || "";
-    const htmlBody = message.getBody() || "";
-    const subject = message.getSubject() || "";
-    const msgDate = message.getDate().getTime();
-
-    const codeOrLink = extraerPorAccionNetflix(subject, body, htmlBody, requestedAction);
-    if (codeOrLink) {
-      const finalCode = (typeof codeOrLink === "object" && codeOrLink.code) ? codeOrLink.code : codeOrLink;
-      const finalAction = (typeof codeOrLink === "object" && codeOrLink.action) ? codeOrLink.action : requestedAction;
-      const finalIsLink = (typeof codeOrLink === "object" && typeof codeOrLink.isLink === "boolean") ? codeOrLink.isLink : !isNumberCode;
-
-      Logger.log(`[NETFLIX FALLBACK EXITO] ${cleanTarget} | Acción: ${finalAction} -> ${finalCode}`);
-      enviarAlServidor(cleanTarget, finalCode, finalAction, subject, body || htmlBody);
-      return {
-        success: true,
-        code: finalCode,
-        email: cleanTarget,
-        actionType: finalAction,
-        isLink: finalIsLink,
-        receivedAt: new Date(msgDate).toISOString(),
-        note: "Extraído del correo más reciente disponible"
-      };
-    }
-  }
+  // NOTA: Se eliminó PASADA 2 (Fallback sin filtro de destinatario) 
+  // para garantizar que NUNCA se devuelva el código de otro usuario.
 
   return { 
     success: false, 
@@ -485,40 +440,48 @@ function extraerLinkNetflix(subject, body, htmlBody, action) {
     // Buscar en HTML botón específico
     const btn = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household|email\/click|nmtr)[^"']*)["'][^>]*>[\s\S]*?(?:actualizar|hogar|sí|si|solicité|household|confirmar)[\s\S]*?<\/a>/i) ||
                 cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household)[^"']*)["']/i);
-    if (btn && btn[1]) return limpiarUrl(btn[1]);
+    if (btn && btn[1]) {
+      const url = limpiarUrl(btn[1]);
+      if (url) return url;
+    }
 
     const textLink = cleanBody.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household)[^\s"'<>]+)/i);
-    if (textLink && textLink[1]) return limpiarUrl(textLink[1]);
-
-    // Enlace genérico de confirmación en correo de hogar
-    const anyNfLink = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyNfLink && anyNfLink[1] && anyNfLink[1].length > 30) return limpiarUrl(anyNfLink[1]);
+    if (textLink && textLink[1]) {
+      const url = limpiarUrl(textLink[1]);
+      if (url) return url;
+    }
   }
 
   // 2. ACCESO TEMPORAL / VIAJE (LINK)
   if (action === "acceso_temporal") {
     const btn = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel|email\/click|nmtr)[^"']*)["'][^>]*>[\s\S]*?(?:obtener|enviar|código|codigo|viaje|temporal|acceso|confirmar|travel|continuar)[\s\S]*?<\/a>/i) ||
                 cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)[^"']*)["']/i);
-    if (btn && btn[1]) return limpiarUrl(btn[1]);
+    if (btn && btn[1]) {
+      const url = limpiarUrl(btn[1]);
+      if (url) return url;
+    }
 
     const textLink = cleanBody.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)[^\s"'<>]+)/i);
-    if (textLink && textLink[1]) return limpiarUrl(textLink[1]);
-
-    const anyNfLink = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyNfLink && anyNfLink[1] && anyNfLink[1].length > 30) return limpiarUrl(anyNfLink[1]);
+    if (textLink && textLink[1]) {
+      const url = limpiarUrl(textLink[1]);
+      if (url) return url;
+    }
   }
 
   // 3. RESTABLECER CONTRASEÑA (LINK)
   if (action === "reset_password") {
     const btn = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:password\?|account\/password|password\/|email\/click|nmtr)[^"']*)["'][^>]*>[\s\S]*?(?:restablecer|cambiar|reset|password|contraseña)[\s\S]*?<\/a>/i) ||
                 cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:password\?|account\/password|password\/)[^"']*)["']/i);
-    if (btn && btn[1]) return limpiarUrl(btn[1]);
+    if (btn && btn[1]) {
+      const url = limpiarUrl(btn[1]);
+      if (url) return url;
+    }
 
     const textLink = cleanBody.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:password\?|account\/password|password\/)[^\s"'<>]+)/i);
-    if (textLink && textLink[1]) return limpiarUrl(textLink[1]);
-
-    const anyNfLink = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyNfLink && anyNfLink[1] && anyNfLink[1].length > 30) return limpiarUrl(anyNfLink[1]);
+    if (textLink && textLink[1]) {
+      const url = limpiarUrl(textLink[1]);
+      if (url) return url;
+    }
   }
 
   return null;
@@ -526,7 +489,12 @@ function extraerLinkNetflix(subject, body, htmlBody, action) {
 
 function limpiarUrl(url) {
   if (!url) return null;
-  return url.replace(/&amp;/g, "&").replace(/[).,;'"<>]+$/, "").trim();
+  const clean = url.replace(/&amp;/g, "&").replace(/[).,;'"<>]+$/, "").trim();
+  // Descartar logotipos de Netflix, rastreadores de imagen o navegación general
+  if (clean.includes("URL_LOGO") || clean.includes("lkid=URL_LOGO") || clean.includes("/browse?")) {
+    return null;
+  }
+  return clean;
 }
 
 /**

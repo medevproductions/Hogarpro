@@ -50,9 +50,16 @@ export async function saveIncomingCodeToFirestore(payload: {
 
   try {
     const cleanEmail = payload.account_email.toLowerCase().trim();
+    const rawCode = (payload.extracted_code || "").trim();
+
+    // Descartar si el código contiene URL_LOGO o enlaces inválidos de navegación
+    if (rawCode.includes("URL_LOGO") || rawCode.includes("/browse?")) {
+      return { success: false, error: "Enlace descartado por ser logotipo o URL no transaccional" };
+    }
+
     const reqsRef = collection(db, COLLECTION_NAME);
 
-    // Buscar si hay una solicitud pendiente reciente para este correo (sin requerir índice compuesto)
+    // Buscar si hay una solicitud pendiente para este correo
     const q = query(
       reqsRef,
       where("account_email", "==", cleanEmail)
@@ -61,28 +68,37 @@ export async function saveIncomingCodeToFirestore(payload: {
     const snapshot = await getDocs(q);
 
     if (!snapshot.empty) {
-      const sortedDocs = [...snapshot.docs].sort((a, b) => {
-        const timeA = new Date(a.data().updated_at || a.data().created_at || 0).getTime();
-        const timeB = new Date(b.data().updated_at || b.data().created_at || 0).getTime();
-        return timeB - timeA;
-      });
-      const pendingDoc = sortedDocs[0];
-      const data = pendingDoc.data();
+      // Buscar solicitudes exclusivamente en estado 'pendiente' para no sobreescribir consultas anteriores de otras acciones
+      const matchingPending = snapshot.docs
+        .filter(d => {
+          const data = d.data();
+          const matchesAction = !data.action_type || data.action_type === payload.action_type;
+          return data.status === "pendiente" && matchesAction;
+        })
+        .sort((a, b) => {
+          const timeA = new Date(a.data().updated_at || a.data().created_at || 0).getTime();
+          const timeB = new Date(b.data().updated_at || b.data().created_at || 0).getTime();
+          return timeB - timeA;
+        });
 
-      // Si está pendiente o es reciente, actualizarla
-      await updateDoc(doc(db, COLLECTION_NAME, pendingDoc.id), {
-        extracted_code: payload.extracted_code,
-        status: "completado",
-        action_type: payload.action_type || data.action_type || "login_code",
-        raw_subject: payload.raw_subject || "",
-        raw_body: payload.raw_body || "",
-        updated_at: new Date().toISOString()
-      });
+      if (matchingPending.length > 0) {
+        const pendingDoc = matchingPending[0];
+        const data = pendingDoc.data();
 
-      return { success: true, id: pendingDoc.id };
+        await updateDoc(doc(db, COLLECTION_NAME, pendingDoc.id), {
+          extracted_code: payload.extracted_code,
+          status: "completado",
+          action_type: payload.action_type || data.action_type || "login_code",
+          raw_subject: payload.raw_subject || "",
+          raw_body: payload.raw_body || "",
+          updated_at: new Date().toISOString()
+        });
+
+        return { success: true, id: pendingDoc.id };
+      }
     }
 
-    // Si no había solicitud previa, crear nuevo documento
+    // Si no había solicitud pendiente, crear nuevo documento
     const newDoc = await addDoc(reqsRef, {
       account_email: cleanEmail,
       extracted_code: payload.extracted_code,
@@ -165,6 +181,13 @@ export async function getRecentCodeFromFirestore(accountEmail: string, actionTyp
 
     const matched = sorted.find(r => {
       if (!r.extracted_code || r.status !== "completado") return false;
+      const codeStr = String(r.extracted_code).trim();
+
+      // Descartar logotipos de Netflix o navegación general
+      if (codeStr.includes("URL_LOGO") || codeStr.includes("/browse?")) {
+        return false;
+      }
+
       // Solo aceptar si la acción solicitada coincide con la acción del registro (soporta aliases)
       if (actionType && r.action_type) {
         const reqA = actionType.toLowerCase().replace(/_/g, "");
@@ -179,6 +202,14 @@ export async function getRecentCodeFromFirestore(accountEmail: string, actionTyp
           (reqA.includes("clave") && recA.includes("pass"));
         if (!matches) return false;
       }
+
+      // Validación estricta por tipo de acción
+      if (actionType === "login_code" && !/^\d{4}$/.test(codeStr)) return false;
+      if (actionType === "verification_code" && !/^\d{6}$/.test(codeStr)) return false;
+      if ((actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password") && !codeStr.startsWith("https://")) {
+        return false;
+      }
+
       const timeStr = r.updated_at || r.created_at;
       if (timeStr) {
         const age = now - new Date(timeStr).getTime();
@@ -228,6 +259,35 @@ export async function createPendingCodeRequestFirestore(payload: {
 // CUENTAS DE STREAMING (streaming_accounts)
 // ==========================================
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const clean: Record<string, any> = {};
+    Object.entries(value as Record<string, any>).forEach(([k, v]) => {
+      if (v !== undefined) {
+        clean[k] = stripUndefinedDeep(v);
+      }
+    });
+    return clean as T;
+  }
+  return value;
+}
+
+function buildFirestoreAccountPayload(acc: StoredStreamingAccount, docId: string) {
+  const cleaned = stripUndefinedDeep(acc) as Record<string, any>;
+  // Campos anulables explícitos para que merge:true limpie valores anteriores cuando se desasigna
+  cleaned.id = docId;
+  cleaned.sellerId = acc.sellerId ?? null;
+  cleaned.sellerName = acc.sellerName ?? null;
+  cleaned.customerName = acc.customerName ?? null;
+  cleaned.assignmentType = acc.assignmentType ?? null;
+  cleaned.screens = Array.isArray(acc.screens) ? stripUndefinedDeep(acc.screens) : null;
+  cleaned.updated_at = new Date().toISOString();
+  return cleaned;
+}
+
 export async function getAccountsFromFirestore(): Promise<StoredStreamingAccount[]> {
   const firestore = db;
   if (!firestore || !isFirebaseConfigured()) return [];
@@ -240,6 +300,12 @@ export async function getAccountsFromFirestore(): Promise<StoredStreamingAccount
       return {
         id: d.id,
         ...data,
+        sellerId: data.sellerId || undefined,
+        sellerName: data.sellerName || undefined,
+        customerName: data.customerName || undefined,
+        assignmentType: data.assignmentType || undefined,
+        screens: Array.isArray(data.screens) ? data.screens : undefined,
+        updated_at: data.updated_at || undefined,
         email: (data.email || "").trim()
       } as StoredStreamingAccount;
     });
@@ -260,7 +326,7 @@ export async function saveAccountsToFirestore(accounts: StoredStreamingAccount[]
       chunk.forEach(acc => {
         const docId = acc.id || `acc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
         const docRef = doc(firestore, COLLECTION_ACCOUNTS, docId);
-        batch.set(docRef, { ...acc, id: docId, updated_at: new Date().toISOString() }, { merge: true });
+        batch.set(docRef, buildFirestoreAccountPayload(acc, docId), { merge: true });
       });
       await batch.commit();
     }
@@ -277,7 +343,7 @@ export async function saveSingleAccountToFirestore(account: StoredStreamingAccou
   try {
     const docId = account.id || `acc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const docRef = doc(firestore, COLLECTION_ACCOUNTS, docId);
-    await setDoc(docRef, { ...account, id: docId, updated_at: new Date().toISOString() }, { merge: true });
+    await setDoc(docRef, buildFirestoreAccountPayload(account, docId), { merge: true });
     return true;
   } catch (error: any) {
     console.warn("[FIRESTORE] Advertencia guardando cuenta individual:", error?.message);

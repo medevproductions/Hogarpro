@@ -63,7 +63,8 @@ import {
   Info,
   ArrowLeftRight,
   ArrowLeft,
-  LogOut
+  LogOut,
+  Monitor
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import LatamPhoneInput from "@/components/LatamPhoneInput";
@@ -71,6 +72,9 @@ import HogarProEmailInput from "@/components/HogarProEmailInput";
 import { 
   getStoredAccounts, 
   saveStoredAccounts, 
+  saveStoredAccountsAsync,
+  saveSingleAccountToFirestore,
+  deleteStoredAccount,
   getSystemUsers, 
   saveSystemUsers, 
   saveSystemUser,
@@ -90,6 +94,12 @@ import {
   toggleCalendarReminder,
   syncAccountsFromCloud,
   syncUsersFromCloud,
+  normalizeAccountScreens,
+  getAccountScreenStats,
+  getSellerAssignedScreens,
+  isAccountAssignedToSeller,
+  syncAccountSummaryFromScreens,
+  ScreenSlot,
   CalendarReminder,
   SaleRecord,
   ExpenseRecord,
@@ -122,6 +132,9 @@ export interface StreamingAccount {
   customerName?: string; // cliente o a quién se le vendió (opcional)
   importBatchId?: string; // id del lote de importación
   importedAt?: string; // fecha ISO de importación
+  assignmentType?: "full" | "screens";
+  screens?: ScreenSlot[];
+  updated_at?: string;
 }
 
 export interface Seller {
@@ -265,6 +278,10 @@ export default function OwnerDashboard() {
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [assigningAccount, setAssigningAccount] = useState<StreamingAccount | null>(null);
   const [selectedSellerToAssign, setSelectedSellerToAssign] = useState<string>("");
+  const [assignMode, setAssignMode] = useState<"full" | "screen">("full");
+  const [selectedScreenNumber, setSelectedScreenNumber] = useState<number | null>(null);
+  const [assignSalePrice, setAssignSalePrice] = useState<number>(3.0);
+  const [allowAccountSwitchInAssign, setAllowAccountSwitchInAssign] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({});
 
   // Modal de Importación Excel
@@ -321,6 +338,7 @@ export default function OwnerDashboard() {
     profit: number;
     notes: string;
     isPhysicalSale: boolean;
+    selectedScreenNumber: number | null;
   }>({
     id: "",
     type: "detal",
@@ -334,7 +352,8 @@ export default function OwnerDashboard() {
     salePrice: 4.5,
     profit: 2.5,
     notes: "",
-    isPhysicalSale: false
+    isPhysicalSale: false,
+    selectedScreenNumber: null
   });
   // SUB-PESTAÑA DE FINANZAS ("ventas" | "gastos" | "grafica")
   const [financeSubTab, setFinanceSubTab] = useState<"ventas" | "gastos" | "grafica">("ventas");
@@ -406,7 +425,7 @@ export default function OwnerDashboard() {
       email: u.email,
       password: u.password,
       phone: u.phone || "Sin teléfono",
-      activeAccountsCount: rawAccounts.filter(a => a.sellerId === u.id || a.sellerId === u.email).length,
+      activeAccountsCount: rawAccounts.filter(a => isAccountAssignedToSeller(a, u)).length,
       status: u.status || "active"
     }));
     setSellers(formattedSellers);
@@ -421,8 +440,13 @@ export default function OwnerDashboard() {
         defaultIncome: 14.0
       };
 
+      const maxProfiles = a.maxProfiles || platObj.defaultProfiles;
+      const normalizedScreens = normalizeAccountScreens({ ...a, maxProfiles });
+      const screenStats = getAccountScreenStats({ ...a, maxProfiles, screens: normalizedScreens });
+      const hasAssignment = screenStats.occupiedCount > 0 || Boolean(a.sellerId);
+
       // Calcular status inteligente basado en vencimiento
-      let calculatedStatus: "assigned" | "available" | "expiring" | "expired" = a.sellerId ? "assigned" : "available";
+      let calculatedStatus: "assigned" | "available" | "expiring" | "expired" = hasAssignment ? "assigned" : "available";
       if (a.expirationDate) {
         const exp = new Date(a.expirationDate);
         const today = new Date();
@@ -435,16 +459,18 @@ export default function OwnerDashboard() {
         }
       }
 
+      const summary = syncAccountSummaryFromScreens({ maxProfiles, customerName: a.customerName }, normalizedScreens);
+
       return {
         id: a.id,
         platform: a.platform || platObj.name,
         platformColor: platObj.color,
         email: a.email,
         password: a.password || "Password2026*",
-        seller: a.sellerName || (a.sellerId ? (rawUsers.find(u => u.id === a.sellerId)?.name || a.sellerId) : "Sin Asignar (En Stock)"),
-        sellerId: a.sellerId,
-        profilesOccupied: a.occupiedProfiles || 0,
-        maxProfiles: a.maxProfiles || platObj.defaultProfiles,
+        seller: summary.sellerName,
+        sellerId: summary.sellerId,
+        profilesOccupied: summary.occupiedProfiles,
+        maxProfiles,
         purchaseDate: "2026-08-01",
         expirationDate: a.expirationDate || "2026-10-31",
         status: calculatedStatus,
@@ -453,9 +479,11 @@ export default function OwnerDashboard() {
         notes: a.notes || "",
         country: a.country || "Global",
         isVerified: a.isVerified !== undefined ? a.isVerified : "verified",
-        customerName: a.customerName || "",
+        customerName: summary.customerName || a.customerName || "",
         importBatchId: a.importBatchId,
-        importedAt: a.importedAt
+        importedAt: a.importedAt,
+        assignmentType: summary.assignmentType,
+        screens: normalizedScreens
       };
     });
     setAccounts(formattedAccounts);
@@ -511,26 +539,36 @@ export default function OwnerDashboard() {
   // Guardar en Storage cuando accounts cambia
   const persistAccounts = (newAccounts: StreamingAccount[]) => {
     setAccounts(newAccounts);
-    const converted: StoredStreamingAccount[] = newAccounts.map(a => ({
-      id: a.id,
-      platform: a.platform,
-      email: a.email,
-      password: a.password,
-      sellerId: a.sellerId,
-      sellerName: a.seller,
-      maxProfiles: a.maxProfiles,
-      occupiedProfiles: a.profilesOccupied,
-      expirationDate: a.expirationDate,
-      status: a.status === "assigned" ? "assigned" : a.status === "available" ? "available" : "expired",
-      monthlyCost: a.monthlyCost,
-      monthlyIncome: a.monthlyIncome,
-      notes: a.notes,
-      country: a.country,
-      isVerified: a.isVerified,
-      customerName: a.customerName,
-      importBatchId: a.importBatchId,
-      importedAt: a.importedAt
-    }));
+    const converted: StoredStreamingAccount[] = newAccounts.map(a => {
+      const normalizedScreens = normalizeAccountScreens(a);
+      const summary = syncAccountSummaryFromScreens(
+        { maxProfiles: a.maxProfiles, customerName: a.customerName },
+        normalizedScreens
+      );
+      return {
+        id: a.id,
+        platform: a.platform,
+        email: a.email,
+        password: a.password,
+        sellerId: summary.sellerId,
+        sellerName: summary.sellerName,
+        maxProfiles: a.maxProfiles,
+        occupiedProfiles: summary.occupiedProfiles,
+        expirationDate: a.expirationDate,
+        status: (a.status === "expired" || a.status === "expiring" ? a.status : summary.status) as any,
+        monthlyCost: a.monthlyCost,
+        monthlyIncome: a.monthlyIncome,
+        notes: a.notes,
+        country: a.country,
+        isVerified: a.isVerified,
+        customerName: summary.customerName,
+        importBatchId: a.importBatchId,
+        importedAt: a.importedAt,
+        assignmentType: summary.assignmentType,
+        screens: summary.screens,
+        updated_at: a.updated_at || new Date().toISOString()
+      };
+    });
     saveStoredAccounts(converted);
   };
 
@@ -599,6 +637,8 @@ export default function OwnerDashboard() {
     country: string;
     isVerified: "verified" | "payment_failed" | "failed";
     customerName: string;
+    assignmentType?: "full" | "screens";
+    screens?: ScreenSlot[];
   }>({
     platform: "Netflix Premium 4K",
     email: "",
@@ -613,7 +653,9 @@ export default function OwnerDashboard() {
     notes: "",
     country: "Global",
     isVerified: "verified",
-    customerName: ""
+    customerName: "",
+    assignmentType: undefined,
+    screens: undefined
   });
 
   // FILTRADO DINÁMICO DE CUENTAS (Búsqueda + Estado + Ordenamiento por Vencimiento)
@@ -621,11 +663,14 @@ export default function OwnerDashboard() {
     return accounts
       .filter((acc) => {
         const q = searchQuery.toLowerCase().trim();
+        const stats = getAccountScreenStats(acc);
+        const sellerNamesInScreens = stats.distinctSellers.map(s => s.sellerName.toLowerCase()).join(" ");
         const matchSearch =
           !q ||
           acc.email.toLowerCase().includes(q) ||
           acc.platform.toLowerCase().includes(q) ||
           acc.seller.toLowerCase().includes(q) ||
+          sellerNamesInScreens.includes(q) ||
           (acc.country && acc.country.toLowerCase().includes(q)) ||
           (acc.notes && acc.notes.toLowerCase().includes(q));
 
@@ -633,9 +678,11 @@ export default function OwnerDashboard() {
         let matchStatus = true;
         if (statusFilter !== "all") {
           if (statusFilter === "assigned") {
-            matchStatus = Boolean(acc.sellerId || (acc.seller && !acc.seller.includes("Sin Asignar")));
+            matchStatus = stats.occupiedCount > 0 || Boolean(acc.sellerId || (acc.seller && !acc.seller.includes("Sin Asignar")));
           } else if (statusFilter === "available") {
-            matchStatus = !acc.sellerId && (!acc.seller || acc.seller.includes("Sin Asignar"));
+            matchStatus = stats.availableCount > 0;
+          } else if (statusFilter === "partial") {
+            matchStatus = stats.isPartial;
           } else if (statusFilter === "expiring") {
             matchStatus = acc.status === "expiring" || acc.status === "expired";
           } else if (statusFilter === "verified") {
@@ -990,8 +1037,9 @@ export default function OwnerDashboard() {
       ? catalogPlatforms.find((p) => p.name === preselectedAccount.platform) || catalogPlatforms[0]
       : catalogPlatforms[0];
 
+    const preStats = preselectedAccount ? getAccountScreenStats(preselectedAccount) : null;
     const isResellerAccount = Boolean(
-      preselectedAccount && (preselectedAccount.sellerId || (preselectedAccount.seller && !preselectedAccount.seller.includes("Sin Asignar")))
+      preselectedAccount && preStats?.isFullSellerAccount
     );
     const saleType: "detal" | "mayor" = isResellerAccount ? "mayor" : "detal";
     const defCost = preselectedAccount ? (preselectedAccount.monthlyCost || 2.0) : (firstPlat?.defaultCost || 2.0);
@@ -999,6 +1047,7 @@ export default function OwnerDashboard() {
       ? (firstPlat?.wholesalePrice || 3.0)
       : (firstPlat?.retailPrice || firstPlat?.price || 3.5);
     const defProfit = Math.max(0, defPrice - defCost);
+    const firstAvailableScreen = preStats?.availableScreens[0]?.screenNumber ?? null;
 
     setSaleForm({
       id: `sale-${Date.now()}`,
@@ -1006,14 +1055,19 @@ export default function OwnerDashboard() {
       platform: preselectedAccount ? preselectedAccount.platform : (firstPlat?.name || "Netflix Premium 4K"),
       selectedAccountId: preselectedAccount ? preselectedAccount.id : "manual",
       accountEmail: preselectedAccount ? preselectedAccount.email : "",
-      customerName: (isResellerAccount && preselectedAccount?.seller) ? preselectedAccount.seller : (preselectedAccount?.customerName || ""),
+      customerName: (isResellerAccount && preselectedAccount?.seller) ? preselectedAccount.seller : "",
       customerContact: "",
       paymentMethod: "efectivo",
       costPrice: defCost,
       salePrice: defPrice,
       profit: defProfit,
-      notes: preselectedAccount ? `Venta manual a revendedor: ${preselectedAccount.email}` : "Venta directa en persona",
-      isPhysicalSale: false
+      notes: preselectedAccount
+        ? (saleType === "detal" && firstAvailableScreen
+            ? `Venta de Pantalla #${firstAvailableScreen} (${preselectedAccount.email})`
+            : `Venta manual: ${preselectedAccount.email}`)
+        : "Venta directa en persona",
+      isPhysicalSale: false,
+      selectedScreenNumber: firstAvailableScreen
     });
     setIsSaleModalOpen(true);
   };
@@ -1025,6 +1079,12 @@ export default function OwnerDashboard() {
       alert("Por favor indica el cliente y la plataforma de la venta.");
       return;
     }
+
+    const chosenScreenNum = saleForm.selectedScreenNumber;
+    const screenNoteSuffix =
+      saleForm.selectedAccountId !== "manual" && saleForm.type === "detal" && chosenScreenNum
+        ? ` • Pantalla #${chosenScreenNum}`
+        : "";
 
     const newRecord: SaleRecord = {
       id: `sale-${Date.now()}`,
@@ -1039,23 +1099,72 @@ export default function OwnerDashboard() {
       costPrice: Number(saleForm.costPrice) || 0,
       salePrice: Number(saleForm.salePrice) || 0,
       profit: Number(saleForm.profit) || 0,
-      notes: saleForm.notes.trim() || undefined,
+      notes: ((saleForm.notes.trim() || "") + (saleForm.notes.includes("Pantalla #") ? "" : screenNoteSuffix)).trim() || undefined,
       isPhysicalSale: saleForm.isPhysicalSale
     };
 
-    // Si asoció una cuenta del inventario en stock, marcarla como vendida al cliente
+    // Si asoció una cuenta del inventario en stock, actualizar la pantalla o cuenta completa
     if (saleForm.selectedAccountId && saleForm.selectedAccountId !== "manual") {
+      const customerClean = saleForm.customerName.trim();
       const updatedAccounts = accounts.map((acc) => {
-        if (acc.id === saleForm.selectedAccountId) {
-          return {
-            ...acc,
-            customerName: saleForm.customerName.trim(),
-            seller: saleForm.customerName.trim(),
-            status: "assigned" as const,
-            notes: (acc.notes ? acc.notes + " • " : "") + `Vendido el ${new Date().toLocaleDateString()}`
-          };
+        if (acc.id !== saleForm.selectedAccountId) return acc;
+
+        const currentScreens = normalizeAccountScreens(acc);
+        let nextScreens = currentScreens;
+
+        if (saleForm.type === "detal") {
+          const targetNum =
+            chosenScreenNum && currentScreens.find(s => s.screenNumber === chosenScreenNum && s.status === "available")
+              ? chosenScreenNum
+              : currentScreens.find(s => s.status === "available")?.screenNumber;
+
+          if (targetNum) {
+            nextScreens = currentScreens.map(s =>
+              s.screenNumber === targetNum
+                ? {
+                    screenNumber: s.screenNumber,
+                    status: "sold" as const,
+                    soldBy: "owner" as const,
+                    customerName: customerClean,
+                    assignedAt: new Date().toISOString()
+                  }
+                : s
+            );
+          }
+        } else {
+          // Venta al mayor: asignar todas las pantallas disponibles al comprador/revendedor
+          const matchedSeller = sellers.find(
+            s => s.name.toLowerCase() === customerClean.toLowerCase() || (s.email && s.email.toLowerCase() === customerClean.toLowerCase())
+          );
+          nextScreens = currentScreens.map(s =>
+            s.status === "available"
+              ? {
+                  screenNumber: s.screenNumber,
+                  status: matchedSeller ? ("assigned" as const) : ("sold" as const),
+                  soldBy: matchedSeller ? ("seller" as const) : ("owner" as const),
+                  ...(matchedSeller ? { sellerId: matchedSeller.id, sellerName: matchedSeller.name } : { customerName: customerClean }),
+                  assignedAt: new Date().toISOString()
+                }
+              : s
+          );
         }
-        return acc;
+
+        const summary = syncAccountSummaryFromScreens(
+          { maxProfiles: acc.maxProfiles, customerName: customerClean },
+          nextScreens
+        );
+
+        return {
+          ...acc,
+          screens: summary.screens,
+          profilesOccupied: summary.occupiedProfiles,
+          sellerId: summary.sellerId,
+          seller: summary.sellerName,
+          customerName: summary.customerName,
+          assignmentType: summary.assignmentType,
+          status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as StreamingAccount["status"],
+          notes: (acc.notes ? acc.notes + " • " : "") + `Vendido el ${new Date().toLocaleDateString()}`
+        };
       });
       persistAccounts(updatedAccounts);
     }
@@ -1260,6 +1369,10 @@ export default function OwnerDashboard() {
       defaultCost: 2.0,
       defaultIncome: 15.0
     };
+    const defaultScreens = normalizeAccountScreens({
+      maxProfiles: firstPlat.defaultProfiles,
+      occupiedProfiles: 0
+    });
     setFormData({
       platform: firstPlat.name,
       email: "",
@@ -1274,7 +1387,9 @@ export default function OwnerDashboard() {
       notes: "",
       country: "Global",
       isVerified: "verified",
-      customerName: ""
+      customerName: "",
+      assignmentType: undefined,
+      screens: defaultScreens
     });
     setIsAccountModalOpen(true);
   };
@@ -1282,12 +1397,14 @@ export default function OwnerDashboard() {
   // ABRIR MODAL EDITAR CUENTA
   const handleOpenEditModal = (acc: StreamingAccount) => {
     setEditingAccountId(acc.id);
+    const normalizedScreens = normalizeAccountScreens(acc);
+    const stats = getAccountScreenStats({ ...acc, screens: normalizedScreens });
     setFormData({
       platform: acc.platform,
       email: acc.email,
       password: acc.password || "",
       maxProfiles: acc.maxProfiles,
-      profilesOccupied: acc.profilesOccupied,
+      profilesOccupied: stats.occupiedCount,
       seller: acc.seller,
       purchaseDate: acc.purchaseDate,
       expirationDate: acc.expirationDate,
@@ -1296,7 +1413,9 @@ export default function OwnerDashboard() {
       notes: acc.notes || "",
       country: acc.country || "Global",
       isVerified: getVerificationStatus(acc.isVerified),
-      customerName: acc.customerName || ""
+      customerName: acc.customerName || "",
+      assignmentType: acc.assignmentType,
+      screens: normalizedScreens
     });
     setIsAccountModalOpen(true);
   };
@@ -1314,35 +1433,128 @@ export default function OwnerDashboard() {
       name: formData.platform,
       color: "text-indigo-400 bg-indigo-950/40 border-indigo-500/30"
     };
-    const isAssigned = formData.seller !== "Sin Asignar (En Stock)";
+
+    const existingAcc = editingAccountId ? accounts.find(a => a.id === editingAccountId) : undefined;
+    const isPerScreenLocked = formData.assignmentType === "screens";
     const matchedSeller = sellers.find(s => s.name === formData.seller);
+
+    let nextScreens: ScreenSlot[] = normalizeAccountScreens({
+      maxProfiles: formData.maxProfiles,
+      occupiedProfiles: formData.profilesOccupied,
+      screens: formData.screens
+    });
+
+    if (!isPerScreenLocked && formData.seller === "Sin Asignar (En Stock)") {
+      // Si se eligió explícitamente dejar en stock y no tenía pantallas de vendedores activas, limpiar asignaciones de vendedor si había
+      if (existingAcc?.assignmentType === "full") {
+        nextScreens = nextScreens.map(s =>
+          s.status === "assigned" ? { screenNumber: s.screenNumber, status: "available" } : s
+        );
+      }
+    } else if (!isPerScreenLocked && matchedSeller) {
+      // Asignación completa al vendedor elegido en el select
+      nextScreens = Array.from({ length: Math.max(1, formData.maxProfiles) }, (_, idx) => ({
+        screenNumber: idx + 1,
+        status: "assigned",
+        sellerId: matchedSeller.id,
+        sellerName: matchedSeller.name,
+        soldBy: "seller"
+      }));
+    }
+
+    const summary = syncAccountSummaryFromScreens(
+      { maxProfiles: formData.maxProfiles, customerName: formData.customerName || undefined },
+      nextScreens
+    );
+
+    const nowTimestamp = new Date().toISOString();
 
     if (editingAccountId) {
       // Editar existente
-      const updated = accounts.map((acc) =>
-        acc.id === editingAccountId
-          ? {
-              ...acc,
-              ...formData,
-              email: cleanEmail,
-              sellerId: matchedSeller ? matchedSeller.id : (isAssigned ? acc.sellerId : undefined),
-              platformColor: platObj.color,
-              status: (isAssigned ? (acc.status === "expiring" ? "expiring" : "assigned") : "available") as any
-            }
-          : acc
-      );
+      let targetAcc: StoredStreamingAccount | null = null;
+      const updated = accounts.map((acc) => {
+        if (acc.id === editingAccountId) {
+          const item: StreamingAccount = {
+            ...acc,
+            ...formData,
+            email: cleanEmail,
+            seller: summary.sellerName,
+            sellerId: summary.sellerId,
+            customerName: summary.customerName,
+            profilesOccupied: summary.occupiedProfiles,
+            assignmentType: summary.assignmentType,
+            screens: summary.screens,
+            platformColor: platObj.color,
+            status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as any,
+            updated_at: nowTimestamp
+          };
+          targetAcc = {
+            id: item.id,
+            platform: item.platform,
+            email: item.email,
+            password: item.password,
+            sellerId: item.sellerId,
+            sellerName: item.seller,
+            maxProfiles: item.maxProfiles,
+            occupiedProfiles: item.profilesOccupied,
+            expirationDate: item.expirationDate,
+            status: item.status === "expired" ? "expired" : summary.occupiedProfiles > 0 ? "assigned" : "available",
+            monthlyCost: item.monthlyCost,
+            monthlyIncome: item.monthlyIncome,
+            notes: item.notes,
+            country: item.country,
+            isVerified: item.isVerified,
+            customerName: item.customerName,
+            assignmentType: item.assignmentType,
+            screens: item.screens,
+            updated_at: nowTimestamp
+          };
+          return item;
+        }
+        return acc;
+      });
       persistAccounts(updated);
+      if (targetAcc) {
+        saveSingleAccountToFirestore(targetAcc).catch(console.warn);
+      }
     } else {
       // Crear nueva
       const newAcc: StreamingAccount = {
         id: `acc-${Date.now()}`,
         ...formData,
         email: cleanEmail,
-        sellerId: matchedSeller ? matchedSeller.id : undefined,
+        seller: summary.sellerName,
+        sellerId: summary.sellerId,
+        customerName: summary.customerName,
+        profilesOccupied: summary.occupiedProfiles,
+        assignmentType: summary.assignmentType,
+        screens: summary.screens,
         platformColor: platObj.color,
-        status: (isAssigned ? "assigned" : "available") as any
+        status: summary.status as any,
+        updated_at: nowTimestamp
       };
       persistAccounts([newAcc, ...accounts]);
+      saveSingleAccountToFirestore({
+        id: newAcc.id,
+        platform: newAcc.platform,
+        email: newAcc.email,
+        password: newAcc.password,
+        sellerId: summary.sellerId,
+        sellerName: summary.sellerName,
+        maxProfiles: newAcc.maxProfiles,
+        occupiedProfiles: summary.occupiedProfiles,
+        expirationDate: newAcc.expirationDate,
+        status: newAcc.status === "expired" ? "expired" : summary.occupiedProfiles > 0 ? "assigned" : "available",
+        monthlyCost: newAcc.monthlyCost,
+        monthlyIncome: newAcc.monthlyIncome,
+        notes: newAcc.notes,
+        country: newAcc.country,
+        isVerified: newAcc.isVerified,
+        customerName: summary.customerName,
+        assignmentType: summary.assignmentType,
+        screens: summary.screens,
+        updated_at: nowTimestamp
+      }).catch(console.warn);
     }
     setActiveTab("cuentas");
     setIsAccountModalOpen(false);
@@ -1351,44 +1563,139 @@ export default function OwnerDashboard() {
   // ELIMINAR CUENTA
   const handleDeleteAccount = (id: string) => {
     if (confirm("¿Estás seguro de que deseas eliminar esta cuenta maestra?")) {
-      persistAccounts(accounts.filter((a) => a.id !== id));
+      deleteStoredAccount(id);
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
     }
   };
 
+  // Helper para calcular el precio por defecto en el modal de asignación
+  const getDefaultAssignPrice = (acc: StreamingAccount, mode: "full" | "screen") => {
+    const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(acc.platform.toLowerCase())) || catalogPlatforms[0];
+    if (mode === "screen") {
+      return Number(platObj?.wholesalePrice) || Number(platObj?.price) || 3.5;
+    }
+    return Number(platObj?.wholesalePrice) || Number(platObj?.price ? platObj.price * 0.8 : 3.0);
+  };
+
   // ABRIR MODAL ASIGNAR
-  const handleOpenAssignModal = (acc: StreamingAccount) => {
+  const handleOpenAssignModal = (
+    acc: StreamingAccount,
+    preselectedSellerId?: string,
+    allowSwitchAccount: boolean = false
+  ) => {
+    const stats = getAccountScreenStats(acc);
+    const hasPartialOrOwnerSold = stats.occupiedCount > 0 && !stats.isFullSellerAccount;
+    const initialMode: "full" | "screen" =
+      hasPartialOrOwnerSold || acc.assignmentType === "screens" ? "screen" : "full";
+    const firstAvail = stats.availableScreens[0]?.screenNumber ?? null;
+
     setAssigningAccount(acc);
-    setSelectedSellerToAssign(acc.sellerId || "");
+    setAllowAccountSwitchInAssign(allowSwitchAccount);
+    setAssignMode(initialMode);
+    setSelectedScreenNumber(initialMode === "screen" ? firstAvail : null);
+    setSelectedSellerToAssign(
+      preselectedSellerId !== undefined
+        ? preselectedSellerId
+        : (stats.isFullSellerAccount ? (stats.distinctSellers[0]?.sellerId || acc.sellerId || "") : "")
+    );
+    setAssignSalePrice(getDefaultAssignPrice(acc, initialMode));
     setIsAssignModalOpen(true);
   };
 
-  // GUARDAR ASIGNACIÓN DE VENDEDOR (VENDER / ASIGNAR A REVENDEDOR)
+  // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA COMPLETA O PANTALLA INDIVIDUAL)
   const handleSaveAssignment = () => {
     if (!assigningAccount) return;
     const selectedSeller = sellers.find((s) => s.id === selectedSellerToAssign);
+    const currentScreens = normalizeAccountScreens(assigningAccount);
+    const stats = getAccountScreenStats({ ...assigningAccount, screens: currentScreens });
 
-    const updated = accounts.map((acc) =>
-      acc.id === assigningAccount.id
-        ? {
+    if (assignMode === "screen") {
+      if (!selectedSeller) {
+        alert("Por favor selecciona el vendedor al que deseas asignar la pantalla.");
+        return;
+      }
+      if (!selectedScreenNumber) {
+        alert("Por favor selecciona una pantalla disponible.");
+        return;
+      }
+      const targetSlot = currentScreens.find((s) => s.screenNumber === selectedScreenNumber);
+      if (!targetSlot || targetSlot.status !== "available") {
+        alert("Esa pantalla ya está vendida o asignada. Selecciona una disponible.");
+        return;
+      }
+
+      const nextScreens = currentScreens.map((s) =>
+        s.screenNumber === selectedScreenNumber
+          ? {
+              screenNumber: s.screenNumber,
+              status: "assigned" as const,
+              sellerId: selectedSeller.id,
+              sellerName: selectedSeller.name,
+              soldBy: "seller" as const,
+              assignedAt: new Date().toISOString()
+            }
+          : s
+      );
+
+      const summary = syncAccountSummaryFromScreens(
+        { maxProfiles: assigningAccount.maxProfiles, customerName: assigningAccount.customerName },
+        nextScreens
+      );
+
+      const assignTimestamp = new Date().toISOString();
+      let targetStored: StoredStreamingAccount | null = null;
+
+      const updated = accounts.map((acc) => {
+        if (acc.id === assigningAccount.id) {
+          const item: StreamingAccount = {
             ...acc,
-            seller: selectedSeller ? selectedSeller.name : "Sin Asignar (En Stock)",
-            sellerId: selectedSeller ? selectedSeller.id : undefined,
-            customerName: selectedSeller ? selectedSeller.name : undefined,
-            status: (selectedSeller ? "assigned" : "available") as any,
-            notes: selectedSeller
-              ? (acc.notes ? acc.notes + " • " : "") + `Vendida a revendedor ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
-              : acc.notes
-          }
-        : acc
-    );
-    persistAccounts(updated);
+            screens: summary.screens,
+            profilesOccupied: summary.occupiedProfiles,
+            seller: summary.sellerName,
+            sellerId: summary.sellerId,
+            customerName: summary.customerName,
+            assignmentType: summary.assignmentType,
+            status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as any,
+            updated_at: assignTimestamp,
+            notes:
+              (acc.notes ? acc.notes + " • " : "") +
+              `Pantalla #${selectedScreenNumber} asignada a ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
+          };
+          targetStored = {
+            id: item.id,
+            platform: item.platform,
+            email: item.email,
+            password: item.password,
+            sellerId: item.sellerId,
+            sellerName: item.seller,
+            maxProfiles: item.maxProfiles,
+            occupiedProfiles: item.profilesOccupied,
+            expirationDate: item.expirationDate,
+            status: item.status === "expired" ? "expired" : summary.occupiedProfiles > 0 ? "assigned" : "available",
+            monthlyCost: item.monthlyCost,
+            monthlyIncome: item.monthlyIncome,
+            notes: item.notes,
+            country: item.country,
+            isVerified: item.isVerified,
+            customerName: item.customerName,
+            assignmentType: item.assignmentType,
+            screens: item.screens,
+            updated_at: assignTimestamp
+          };
+          return item;
+        }
+        return acc;
+      });
+      persistAccounts(updated);
+      if (targetStored) {
+        saveSingleAccountToFirestore(targetStored).catch(console.warn);
+      }
 
-    // Si se asignó a un revendedor, registrar de inmediato la venta al mayor en el Libro de Ventas
-    if (selectedSeller) {
       const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
-      const costPrice = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
-      const salePrice = Number(platObj?.wholesalePrice) || Number(platObj?.price ? platObj.price * 0.8 : 3.0);
-      const profit = Math.max(0, salePrice - costPrice);
+      const fullCost = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
+      const costPrice = Number((fullCost / Math.max(1, assigningAccount.maxProfiles || 5)).toFixed(2));
+      const salePrice = Number(assignSalePrice) || 0;
+      const profit = Math.max(0, Number((salePrice - costPrice).toFixed(2)));
 
       const newRecord: SaleRecord = {
         id: `sale-${Date.now()}`,
@@ -1397,13 +1704,13 @@ export default function OwnerDashboard() {
         platform: assigningAccount.platform,
         accountId: assigningAccount.id,
         accountEmail: assigningAccount.email,
-        customerName: selectedSeller.name,
+        customerName: `${selectedSeller.name} (Pantalla #${selectedScreenNumber})`,
         customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
         paymentMethod: "efectivo",
         costPrice,
         salePrice,
         profit,
-        notes: `Venta automática al asignar al revendedor ${selectedSeller.name}`,
+        notes: `Asignación individual Pantalla #${selectedScreenNumber} al revendedor ${selectedSeller.name}`,
         isPhysicalSale: false
       };
 
@@ -1411,27 +1718,274 @@ export default function OwnerDashboard() {
       setSales(updatedSales);
       saveStoredSales(updatedSales);
 
-      setSaleSuccessMessage(`¡Cuenta vendida y asignada a ${selectedSeller.name}! Se registró la venta por ${formatCurrency(salePrice)} en el Libro de Ventas.`);
+      setSaleSuccessMessage(`¡Pantalla #${selectedScreenNumber} asignada a ${selectedSeller.name}! Venta registrada por ${formatCurrency(salePrice)}.`);
       setTimeout(() => setSaleSuccessMessage(null), 4000);
+    } else {
+      // Modo Cuenta Completa
+      if (selectedSeller && stats.occupiedCount > 0 && !stats.isFullSellerAccount) {
+        if (!confirm(`Esta cuenta tiene ${stats.occupiedCount} pantalla(s) registradas previamente. ¿Deseas sobreescribir y asignar la cuenta completa a ${selectedSeller.name}?`)) {
+          return;
+        }
+      }
+
+      const nextScreens: ScreenSlot[] = selectedSeller
+        ? Array.from({ length: Math.max(1, assigningAccount.maxProfiles || 5) }, (_, idx) => ({
+            screenNumber: idx + 1,
+            status: "assigned",
+            sellerId: selectedSeller.id,
+            sellerName: selectedSeller.name,
+            soldBy: "seller",
+            assignedAt: new Date().toISOString()
+          }))
+        : Array.from({ length: Math.max(1, assigningAccount.maxProfiles || 5) }, (_, idx) => ({
+            screenNumber: idx + 1,
+            status: "available"
+          }));
+
+      const summary = syncAccountSummaryFromScreens(
+        { maxProfiles: assigningAccount.maxProfiles, customerName: selectedSeller ? selectedSeller.name : undefined },
+        nextScreens
+      );
+
+      const assignTimestamp = new Date().toISOString();
+      let targetStored: StoredStreamingAccount | null = null;
+
+      const updated = accounts.map((acc) => {
+        if (acc.id === assigningAccount.id) {
+          const item: StreamingAccount = {
+            ...acc,
+            screens: summary.screens,
+            profilesOccupied: summary.occupiedProfiles,
+            seller: summary.sellerName,
+            sellerId: summary.sellerId,
+            customerName: summary.customerName,
+            assignmentType: summary.assignmentType,
+            status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as any,
+            updated_at: assignTimestamp,
+            notes: selectedSeller
+              ? (acc.notes ? acc.notes + " • " : "") + `Cuenta completa vendida a revendedor ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
+              : acc.notes
+          };
+          targetStored = {
+            id: item.id,
+            platform: item.platform,
+            email: item.email,
+            password: item.password,
+            sellerId: item.sellerId,
+            sellerName: item.seller,
+            maxProfiles: item.maxProfiles,
+            occupiedProfiles: item.profilesOccupied,
+            expirationDate: item.expirationDate,
+            status: item.status === "expired" ? "expired" : summary.occupiedProfiles > 0 ? "assigned" : "available",
+            monthlyCost: item.monthlyCost,
+            monthlyIncome: item.monthlyIncome,
+            notes: item.notes,
+            country: item.country,
+            isVerified: item.isVerified,
+            customerName: item.customerName,
+            assignmentType: item.assignmentType,
+            screens: item.screens,
+            updated_at: assignTimestamp
+          };
+          return item;
+        }
+        return acc;
+      });
+      persistAccounts(updated);
+      if (targetStored) {
+        saveSingleAccountToFirestore(targetStored).catch(console.warn);
+      }
+
+      if (selectedSeller) {
+        const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
+        const costPrice = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
+        const salePrice = Number(assignSalePrice) || 0;
+        const profit = Math.max(0, Number((salePrice - costPrice).toFixed(2)));
+
+        const newRecord: SaleRecord = {
+          id: `sale-${Date.now()}`,
+          date: new Date().toISOString(),
+          type: "mayor",
+          platform: assigningAccount.platform,
+          accountId: assigningAccount.id,
+          accountEmail: assigningAccount.email,
+          customerName: selectedSeller.name,
+          customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
+          paymentMethod: "efectivo",
+          costPrice,
+          salePrice,
+          profit,
+          notes: `Venta automática de cuenta completa al revendedor ${selectedSeller.name}`,
+          isPhysicalSale: false
+        };
+
+        const updatedSales = [newRecord, ...sales];
+        setSales(updatedSales);
+        saveStoredSales(updatedSales);
+
+        setSaleSuccessMessage(`¡Cuenta completa vendida y asignada a ${selectedSeller.name}! Se registró la venta por ${formatCurrency(salePrice)} en el Libro de Ventas.`);
+        setTimeout(() => setSaleSuccessMessage(null), 4000);
+      }
     }
 
     setIsAssignModalOpen(false);
     setAssigningAccount(null);
+    setAllowAccountSwitchInAssign(false);
   };
 
-  // DESASIGNACIÓN DIRECTA RÁPIDA (DEVOLVER A STOCK LIBRE CON UN CLIC)
+  // DESASIGNACIÓN DIRECTA RÁPIDA (DEVOLVER TODA LA CUENTA A STOCK LIBRE)
   const handleQuickUnassign = (acc: StreamingAccount) => {
-    const updated = accounts.map((a) =>
-      a.id === acc.id
-        ? {
-            ...a,
-            seller: "Sin Asignar (En Stock)",
-            sellerId: undefined,
-            status: "available" as any
-          }
-        : a
+    const stats = getAccountScreenStats(acc);
+    if (acc.assignmentType === "screens" || stats.soldByOwnerScreens.length > 0 || stats.distinctSellers.length > 1) {
+      if (!confirm(`¿Deseas liberar todas las ${stats.occupiedCount} pantallas vendidas/asignadas de "${acc.email}" y devolver la cuenta completa a stock libre?`)) {
+        return;
+      }
+    }
+    const unassignTimestamp = new Date().toISOString();
+    let targetStored: StoredStreamingAccount | null = null;
+
+    const emptyScreens: ScreenSlot[] = Array.from(
+      { length: Math.max(1, acc.maxProfiles || 5) },
+      (_, idx) => ({ screenNumber: idx + 1, status: "available" })
     );
+    const updated = accounts.map((a) => {
+      if (a.id === acc.id) {
+        const item: StreamingAccount = {
+          ...a,
+          screens: emptyScreens,
+          profilesOccupied: 0,
+          seller: "Sin Asignar (En Stock)",
+          sellerId: undefined,
+          customerName: undefined,
+          assignmentType: undefined,
+          status: (a.status === "expired" || a.status === "expiring" ? a.status : "available") as any,
+          updated_at: unassignTimestamp
+        };
+        targetStored = {
+          id: item.id,
+          platform: item.platform,
+          email: item.email,
+          password: item.password,
+          sellerId: undefined,
+          sellerName: "Sin Asignar (En Stock)",
+          maxProfiles: item.maxProfiles,
+          occupiedProfiles: 0,
+          expirationDate: item.expirationDate,
+          status: item.status === "expired" ? "expired" : "available",
+          monthlyCost: item.monthlyCost,
+          monthlyIncome: item.monthlyIncome,
+          notes: item.notes,
+          country: item.country,
+          isVerified: item.isVerified,
+          customerName: undefined,
+          assignmentType: undefined,
+          screens: emptyScreens,
+          updated_at: unassignTimestamp
+        };
+        return item;
+      }
+      return a;
+    });
     persistAccounts(updated);
+    if (targetStored) {
+      saveSingleAccountToFirestore(targetStored).catch(console.warn);
+    }
+  };
+
+  // DESASIGNAR SOLO LAS PANTALLAS DE UN VENDEDOR ESPECÍFICO
+  const handleQuickUnassignFromSeller = (acc: StreamingAccount, sellerObj: Seller) => {
+    const currentScreens = normalizeAccountScreens(acc);
+    const sellerScreens = getSellerAssignedScreens(acc, sellerObj);
+    if (sellerScreens.length === 0) {
+      handleQuickUnassign(acc);
+      return;
+    }
+
+    const sellerNums = new Set(sellerScreens.map((s) => s.screenNumber));
+    const nextScreens = currentScreens.map((s) =>
+      sellerNums.has(s.screenNumber) ? { screenNumber: s.screenNumber, status: "available" as const } : s
+    );
+    const summary = syncAccountSummaryFromScreens(
+      { maxProfiles: acc.maxProfiles, customerName: acc.customerName },
+      nextScreens
+    );
+
+    const unassignTimestamp = new Date().toISOString();
+    let targetStored: StoredStreamingAccount | null = null;
+
+    const updated = accounts.map((a) => {
+      if (a.id === acc.id) {
+        const item: StreamingAccount = {
+          ...a,
+          screens: summary.screens,
+          profilesOccupied: summary.occupiedProfiles,
+          seller: summary.sellerName,
+          sellerId: summary.sellerId,
+          customerName: summary.customerName,
+          assignmentType: summary.assignmentType,
+          status: (a.status === "expired" || a.status === "expiring" ? a.status : summary.status) as any,
+          updated_at: unassignTimestamp
+        };
+        targetStored = {
+          id: item.id,
+          platform: item.platform,
+          email: item.email,
+          password: item.password,
+          sellerId: item.sellerId,
+          sellerName: item.seller,
+          maxProfiles: item.maxProfiles,
+          occupiedProfiles: item.profilesOccupied,
+          expirationDate: item.expirationDate,
+          status: item.status === "expired" ? "expired" : summary.occupiedProfiles > 0 ? "assigned" : "available",
+          monthlyCost: item.monthlyCost,
+          monthlyIncome: item.monthlyIncome,
+          notes: item.notes,
+          country: item.country,
+          isVerified: item.isVerified,
+          customerName: item.customerName,
+          assignmentType: item.assignmentType,
+          screens: item.screens,
+          updated_at: unassignTimestamp
+        };
+        return item;
+      }
+      return a;
+    });
+    persistAccounts(updated);
+    if (targetStored) {
+      saveSingleAccountToFirestore(targetStored).catch(console.warn);
+    }
+  };
+
+  // Helper flexible para obtener valores de columnas de Excel sin importar mayúsculas, minúsculas o tildes
+  const getRowValue = (row: Record<string, any>, aliases: string[]): any => {
+    if (!row || typeof row !== "object") return "";
+    const keys = Object.keys(row);
+    const normalizedKeys = keys.map(k => ({
+      key: k,
+      norm: k.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "")
+    }));
+
+    for (const alias of aliases) {
+      if (row[alias] !== undefined && row[alias] !== null && String(row[alias]).trim() !== "") {
+        return row[alias];
+      }
+      const normAlias = alias.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+      const found = normalizedKeys.find(nk => nk.norm === normAlias);
+      if (found && row[found.key] !== undefined && row[found.key] !== null && String(row[found.key]).trim() !== "") {
+        return row[found.key];
+      }
+    }
+
+    for (const alias of aliases) {
+      const normAlias = alias.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+      if (normAlias.length < 3) continue;
+      const found = normalizedKeys.find(nk => nk.norm.includes(normAlias) || normAlias.includes(nk.norm));
+      if (found && row[found.key] !== undefined && row[found.key] !== null && String(row[found.key]).trim() !== "") {
+        return row[found.key];
+      }
+    }
+    return "";
   };
 
   // MANEJO DE ARCHIVO EXCEL (.xlsx / .csv)
@@ -1444,21 +1998,29 @@ export default function OwnerDashboard() {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: "binary" });
+        const buffer = evt.target?.result;
+        let wb: XLSX.WorkBook;
+        if (buffer instanceof ArrayBuffer) {
+          wb = XLSX.read(buffer, { type: "array" });
+        } else {
+          wb = XLSX.read(buffer, { type: "binary" });
+        }
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
         const data = XLSX.utils.sheet_to_json(ws, { defval: "" });
         setExcelPreviewData(data);
-      } catch (err) {
-        alert("Error al leer el archivo Excel/CSV. Asegúrate de que sea un formato válido.");
+      } catch (err: any) {
+        console.error("Error leyendo archivo Excel:", err);
+        alert("Error al leer el archivo Excel/CSV. Asegúrate de que sea un formato válido (.xlsx, .xls o .csv).");
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
+    // Limpiar el valor del input para permitir re-seleccionar el mismo archivo
+    e.target.value = "";
   };
 
   // IMPORTAR FILAS PARSEADAS DE EXCEL
-  const handleProcessExcelImport = () => {
+  const handleProcessExcelImport = async () => {
     if (excelPreviewData.length === 0) return;
     setIsImporting(true);
 
@@ -1469,9 +2031,10 @@ export default function OwnerDashboard() {
 
       excelPreviewData.forEach((row: any, idx) => {
         // Plataforma destino: la seleccionada en el modal o la de la fila del Excel
+        const rowPlat = getRowValue(row, ["Plataforma", "Servicio", "Platform", "Tipo", "Service"]);
         let rawPlatform = selectedImportPlatform !== "auto" 
           ? selectedImportPlatform 
-          : (row["Plataforma"] || row["Servicio"] || row["Platform"] || "Netflix Premium 4K");
+          : (rowPlat || "Netflix Premium 4K");
 
         const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(String(rawPlatform).toLowerCase())) || catalogPlatforms[0] || {
           name: String(rawPlatform),
@@ -1481,14 +2044,20 @@ export default function OwnerDashboard() {
           defaultIncome: 14.0
         };
         
-        const email = cleanAccountEmail(String(row["Correo"] || row["Email"] || row["Usuario"] || ""));
+        const rawEmailVal = getRowValue(row, ["Correo", "Email", "Usuario", "Mail", "E-mail", "Cuenta", "User"]);
+        const email = cleanAccountEmail(String(rawEmailVal || ""));
         if (!email) return;
 
-        const password = String(row["Clave"] || row["Contraseña"] || row["Password"] || "Password2026*").trim();
-        const country = String(row["País"] || row["Pais"] || row["Country"] || "Global").trim();
+        const rawPasswordVal = getRowValue(row, ["Clave", "Contraseña", "Password", "Pass", "Pin", "Clave Acceso"]);
+        const password = String(rawPasswordVal || "Password2026*").trim();
+
+        const rawCountryVal = getRowValue(row, ["País", "Pais", "Country", "Region", "Ubicacion", "Nacion"]);
+        const country = String(rawCountryVal || "Global").trim();
 
         // Verificada: 3 estados (funciona/comprobada=verified, caida por pago=payment_failed, sin revisar=unreviewed)
-        const rawVerified = String(row["Verificada (Sí/No)"] || row["Verificada"] || row["Verificado"] || row["Sirve"] || row["Estado de Verificación"] || "Sí").toLowerCase().trim();
+        const rawVerified = String(
+          getRowValue(row, ["Verificada (Sí/No)", "Verificada", "Verificado", "Sirve", "Estado de Verificación", "Estado", "Status"]) || "Sí"
+        ).toLowerCase().trim();
         let isVerified: "verified" | "payment_failed" | "unreviewed" = "verified";
         if (rawVerified.includes("caida") || rawVerified.includes("pago") || rawVerified.includes("no") || rawVerified === "false" || rawVerified === "0" || rawVerified.includes("falla")) {
           isVerified = "payment_failed";
@@ -1498,19 +2067,24 @@ export default function OwnerDashboard() {
           isVerified = "verified";
         }
 
-        const maxProfiles = Number(row["Perfiles"] || row["Cupos"] || platObj.defaultProfiles) || platObj.defaultProfiles;
+        const rawProfilesVal = getRowValue(row, ["Perfiles", "Cupos", "Pantallas", "Profiles", "Screens", "Max Perfiles"]);
+        const maxProfiles = Number(rawProfilesVal || platObj.defaultProfiles) || platObj.defaultProfiles;
 
         // Vendido a / Asignado a (Vendedor o Cliente final)
         const customerOrSellerCol = String(
-          row["Vendido a / Asignado a"] || 
-          row["Vendido a"] || 
-          row["Vendido A"] || 
-          row["Cliente"] || 
-          row["Asignado a"] || 
-          row["Asignado A"] || 
-          row["Vendedor"] || 
-          row["Seller"] || 
-          ""
+          getRowValue(row, [
+            "Vendido a / Asignado a", 
+            "Vendido a", 
+            "Vendido A", 
+            "Cliente", 
+            "Asignado a", 
+            "Asignado A", 
+            "Vendedor", 
+            "Seller", 
+            "Revendedor",
+            "Buyer",
+            "Comprador"
+          ]) || ""
         ).trim();
 
         const matchedSeller = sellers.find(s => 
@@ -1523,10 +2097,11 @@ export default function OwnerDashboard() {
           ? matchedSeller.name 
           : (customerOrSellerCol ? customerOrSellerCol : "Sin Asignar (En Stock)");
 
-        const occupied = Number(row["Ocupados"] || (customerOrSellerCol ? 1 : 0));
+        const rawOccupiedVal = getRowValue(row, ["Ocupados", "Pantallas Ocupadas", "Perfiles Ocupados"]);
+        const occupied = Number(rawOccupiedVal || (customerOrSellerCol ? 1 : 0));
 
         // Parsear fecha de vencimiento limpiamente (maneja serial number de excel y strings)
-        const rawExp = row["Fecha Vencimiento"] || row["Vencimiento"] || row["Expiration"] || row["Fecha"] || "";
+        const rawExp = getRowValue(row, ["Fecha Vencimiento", "Vencimiento", "Expiration", "Fecha", "Fecha Fin", "Caducidad", "Expira"]) || "";
         const expDate = parseExcelDate(rawExp);
 
         // Calcular estado si está por vencer o vencido
@@ -1539,6 +2114,17 @@ export default function OwnerDashboard() {
           calculatedStatus = "expiring";
         }
 
+        const importedScreens = normalizeAccountScreens({
+          maxProfiles,
+          occupiedProfiles: occupied,
+          sellerId: matchedSeller ? matchedSeller.id : undefined,
+          sellerName: matchedSeller ? matchedSeller.name : undefined,
+          customerName: customerName || undefined,
+          assignmentType: matchedSeller ? "full" : occupied > 0 ? "screens" : undefined
+        });
+
+        const rawNotesVal = getRowValue(row, ["Notas", "Observaciones", "Notes", "Comentarios", "Detalle"]);
+
         importedAccounts.push({
           id: `acc-imp-${Date.now()}-${idx}`,
           platform: platObj.name,
@@ -1547,24 +2133,60 @@ export default function OwnerDashboard() {
           password,
           seller: sellerDisplayName,
           sellerId: matchedSeller ? matchedSeller.id : undefined,
-          profilesOccupied: occupied,
+          profilesOccupied: getAccountScreenStats({ maxProfiles, occupiedProfiles: occupied, screens: importedScreens }).occupiedCount,
           maxProfiles,
           purchaseDate: new Date().toISOString().split("T")[0],
           expirationDate: expDate,
           status: calculatedStatus,
           monthlyCost: platObj.defaultCost,
           monthlyIncome: platObj.defaultIncome,
-          notes: String(row["Notas"] || row["Observaciones"] || "Importado vía Excel/CSV"),
+          notes: String(rawNotesVal || "Importado vía Excel/CSV"),
           country: country || "Global",
           isVerified,
           customerName: customerName || undefined,
           importBatchId: batchId,
-          importedAt: importTime
+          importedAt: importTime,
+          assignmentType: matchedSeller ? "full" : occupied > 0 ? "screens" : undefined,
+          screens: importedScreens
         });
       });
 
       if (importedAccounts.length > 0) {
-        persistAccounts([...importedAccounts, ...accounts]);
+        const combined = [...importedAccounts, ...accounts];
+        setAccounts(combined);
+
+        const converted: StoredStreamingAccount[] = combined.map(a => {
+          const normalizedScreens = normalizeAccountScreens(a);
+          const summary = syncAccountSummaryFromScreens(
+            { maxProfiles: a.maxProfiles, customerName: a.customerName },
+            normalizedScreens
+          );
+          return {
+            id: a.id,
+            platform: a.platform,
+            email: a.email,
+            password: a.password,
+            sellerId: summary.sellerId,
+            sellerName: summary.sellerName,
+            maxProfiles: a.maxProfiles,
+            occupiedProfiles: summary.occupiedProfiles,
+            expirationDate: a.expirationDate,
+            status: (a.status === "expired" || a.status === "expiring" ? a.status : summary.status) as any,
+            monthlyCost: a.monthlyCost,
+            monthlyIncome: a.monthlyIncome,
+            notes: a.notes,
+            country: a.country,
+            isVerified: a.isVerified,
+            customerName: summary.customerName,
+            importBatchId: a.importBatchId,
+            importedAt: a.importedAt,
+            assignmentType: summary.assignmentType,
+            screens: summary.screens
+          };
+        });
+
+        // Guardar y sincronizar con Firestore esperando confirmación
+        await saveStoredAccountsAsync(converted);
 
         // Registrar en historial de lotes (vigente por 24 horas)
         const batchPlatformName = selectedImportPlatform !== "auto" 
@@ -1584,7 +2206,7 @@ export default function OwnerDashboard() {
           localStorage.setItem("streamhub_import_batches", JSON.stringify(updatedBatches));
         }
 
-        setImportSuccessMessage(`¡Se importaron exitosamente ${importedAccounts.length} cuentas de streaming! Puedes deshacer o borrar este lote si fue un error durante las próximas 24 horas.`);
+        setImportSuccessMessage(`¡Se importaron y guardaron exitosamente ${importedAccounts.length} cuentas de streaming! Sincronizadas con la nube.`);
         setActiveTab("cuentas");
         setTimeout(() => {
           setIsExcelModalOpen(false);
@@ -1593,7 +2215,7 @@ export default function OwnerDashboard() {
           setImportSuccessMessage(null);
         }, 2000);
       } else {
-        alert("No se detectaron cuentas con correo válido en el archivo.");
+        alert("No se detectaron cuentas con correo válido en el archivo. Verifica que la columna tenga el encabezado 'Correo', 'Email' o 'Usuario'.");
       }
     } catch (err: any) {
       alert("Error procesando importación: " + err.message);
@@ -1722,14 +2344,32 @@ export default function OwnerDashboard() {
     // 1. Eliminar de usuarios
     deleteSystemUser(sellerId);
 
-    // 2. Desasignar cuentas vinculadas a este vendedor
+    // 2. Desasignar cuentas o pantallas vinculadas a este vendedor
+    const deletedSeller = sellers.find(s => s.id === sellerId) || { id: sellerId, name: sellerName };
     const updatedAccounts = accounts.map((acc) => {
-      if (acc.sellerId === sellerId || acc.seller === sellerName) {
+      const currentScreens = normalizeAccountScreens(acc);
+      const hasSellerSlots = currentScreens.some(
+        s => s.status === "assigned" && (s.sellerId === sellerId || s.sellerName === sellerName)
+      );
+      if (hasSellerSlots || acc.sellerId === sellerId || acc.seller === sellerName) {
+        const nextScreens = currentScreens.map(s =>
+          s.status === "assigned" && (s.sellerId === sellerId || s.sellerName === sellerName)
+            ? { screenNumber: s.screenNumber, status: "available" as const }
+            : s
+        );
+        const summary = syncAccountSummaryFromScreens(
+          { maxProfiles: acc.maxProfiles, customerName: acc.customerName },
+          nextScreens
+        );
         return {
           ...acc,
-          seller: "Sin Asignar (En Stock)",
-          sellerId: undefined,
-          status: "available" as const
+          screens: summary.screens,
+          profilesOccupied: summary.occupiedProfiles,
+          seller: summary.sellerName,
+          sellerId: summary.sellerId,
+          customerName: summary.customerName,
+          assignmentType: summary.assignmentType,
+          status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as any
         };
       }
       return acc;
@@ -3457,6 +4097,7 @@ export default function OwnerDashboard() {
                 >
                   <option value="all">Todos los Estados</option>
                   <option value="assigned">Cuentas Vendidas (Revendedor)</option>
+                  <option value="partial">Parciales (Pantallas Libres)</option>
                   <option value="available">En Stock (Libres)</option>
                   <option value="expiring">Por Vencer / Vencidas</option>
                   <option value="verified">🟢 Verde: Funciona (Verificada)</option>
@@ -3509,7 +4150,9 @@ export default function OwnerDashboard() {
                       </td>
                     </tr>
                   ) : (
-                    filteredAccounts.map((acc) => (
+                    filteredAccounts.map((acc) => {
+                      const screenStats = getAccountScreenStats(acc);
+                      return (
                       <tr key={acc.id} className="hover:bg-zinc-800/40 transition-colors">
                         <td className="py-3.5 px-4">
                           <div className="flex flex-col gap-1 items-start">
@@ -3580,22 +4223,54 @@ export default function OwnerDashboard() {
                           })()}
                         </td>
                         <td className="py-3.5 px-4">
-                          {acc.customerName ? (
+                          {screenStats.isFullSellerAccount ? (
                             <div>
-                              <span className="text-white font-semibold flex items-center gap-1.5 text-xs">
-                                <User className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                                <span>{acc.customerName}</span>
+                              {acc.customerName && (
+                                <span className="text-white font-semibold flex items-center gap-1.5 text-xs mb-0.5">
+                                  <User className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                  <span>{acc.customerName}</span>
+                                </span>
+                              )}
+                              <span className="text-zinc-200 font-medium flex items-center gap-1.5 text-xs">
+                                <Briefcase className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                <span>{screenStats.distinctSellers[0]?.sellerName || acc.seller}</span>
                               </span>
-                              {acc.sellerId && (
-                                <span className="text-[10px] text-zinc-400 block mt-0.5">
-                                  Revendedor: {acc.seller}
+                              <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                Cuenta Completa
+                              </span>
+                            </div>
+                          ) : screenStats.occupiedCount > 0 ? (
+                            <div className="space-y-1">
+                              {screenStats.distinctSellers.map((ds, idx) => (
+                                <div key={`${ds.sellerId || ds.sellerName}-${idx}`} className="flex items-center gap-1.5 flex-wrap text-xs">
+                                  <Briefcase className="w-3 h-3 text-indigo-400 shrink-0" />
+                                  <span className="text-zinc-200 font-medium">{ds.sellerName}</span>
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/30">
+                                    {ds.screenNumbers.map(n => `P${n}`).join(", ")}
+                                  </span>
+                                </div>
+                              ))}
+                              {screenStats.soldByOwnerScreens.length > 0 && (
+                                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                                  <User className="w-3 h-3 text-zinc-400 shrink-0" />
+                                  <span className="text-white font-semibold">
+                                    {acc.customerName || "Vendida (Owner)"}
+                                  </span>
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-600/50">
+                                    {screenStats.soldByOwnerScreens.map(s => `P${s.screenNumber}`).join(", ")}
+                                  </span>
+                                </div>
+                              )}
+                              {screenStats.availableCount > 0 && (
+                                <span className="text-[10px] text-emerald-400/90 font-medium block">
+                                  {screenStats.availableCount} {screenStats.availableCount === 1 ? "pantalla libre" : "pantallas libres"}
                                 </span>
                               )}
                             </div>
-                          ) : acc.sellerId ? (
-                            <span className="text-zinc-200 font-medium flex items-center gap-1.5">
-                              <Briefcase className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                              <span>{acc.seller}</span>
+                          ) : acc.customerName ? (
+                            <span className="text-white font-semibold flex items-center gap-1.5 text-xs">
+                              <User className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                              <span>{acc.customerName}</span>
                             </span>
                           ) : (
                             <span className="text-amber-400/90 font-semibold text-[11px]">
@@ -3604,8 +4279,34 @@ export default function OwnerDashboard() {
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-center">
-                          <span className="font-black text-white">{acc.profilesOccupied}</span>
-                          <span className="text-zinc-500 font-mono"> / {acc.maxProfiles}</span>
+                          <div>
+                            <span className="font-black text-white">{screenStats.occupiedCount}</span>
+                            <span className="text-zinc-500 font-mono"> / {screenStats.total}</span>
+                          </div>
+                          <div className="flex items-center justify-center gap-1 mt-1 flex-wrap">
+                            {screenStats.screens.map((slot) => {
+                              const isTaken = slot.status !== "available";
+                              const tooltip =
+                                slot.status === "available"
+                                  ? `Pantalla #${slot.screenNumber}: Disponible`
+                                  : slot.status === "assigned"
+                                    ? `Pantalla #${slot.screenNumber}: Asignada a ${slot.sellerName || "Revendedor"}`
+                                    : `Pantalla #${slot.screenNumber}: Vendida (${slot.customerName || "Owner"})`;
+                              return (
+                                <span
+                                  key={slot.screenNumber}
+                                  title={tooltip}
+                                  className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold border ${
+                                    isTaken
+                                      ? "bg-zinc-700/80 text-zinc-400 border-zinc-600/60"
+                                      : "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                                  }`}
+                                >
+                                  P{slot.screenNumber}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <div className={`flex items-center gap-1.5 font-medium ${
@@ -3626,28 +4327,30 @@ export default function OwnerDashboard() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-center whitespace-nowrap min-w-[110px]">
-                          {acc.status === "assigned" && (
-                            <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-950/70 text-emerald-400 border border-emerald-500/30 shadow-sm">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                              <span>Vendida</span>
-                            </span>
-                          )}
-                          {acc.status === "available" && (
-                            <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-950/70 text-blue-400 border border-blue-500/30 shadow-sm">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                              <span>En Stock</span>
-                            </span>
-                          )}
-                          {acc.status === "expiring" && (
+                          {acc.status === "expiring" ? (
                             <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-950/70 text-amber-300 border border-amber-500/40 shadow-sm animate-pulse">
                               <Clock className="w-3 h-3 text-amber-400" />
                               <span>Por Vencer</span>
                             </span>
-                          )}
-                          {acc.status === "expired" && (
+                          ) : acc.status === "expired" ? (
                             <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-950/70 text-red-400 border border-red-500/40 shadow-sm">
                               <AlertCircle className="w-3 h-3 text-red-400" />
                               <span>Vencida</span>
+                            </span>
+                          ) : screenStats.isPartial ? (
+                            <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 shadow-sm">
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                              <span>Parcial ({screenStats.availableCount} disp.)</span>
+                            </span>
+                          ) : acc.status === "assigned" || screenStats.isFull ? (
+                            <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-950/70 text-emerald-400 border border-emerald-500/30 shadow-sm">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                              <span>Vendida</span>
+                            </span>
+                          ) : (
+                            <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-950/70 text-blue-400 border border-blue-500/30 shadow-sm">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                              <span>En Stock</span>
                             </span>
                           )}
                         </td>
@@ -3660,11 +4363,11 @@ export default function OwnerDashboard() {
                             <DollarSign className="w-3 h-3" />
                             <span>Vender</span>
                           </button>
-                          {acc.sellerId ? (
+                          {(screenStats.occupiedCount > 0 || acc.sellerId) ? (
                             <button
                               onClick={() => handleQuickUnassign(acc)}
                               className="px-2 py-1 text-xs text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/30 rounded-lg transition"
-                              title="Quitar vendedor y dejar en stock libre"
+                              title="Quitar vendedor(es) y dejar pantallas libres en stock"
                             >
                               Quitar
                             </button>
@@ -3672,9 +4375,13 @@ export default function OwnerDashboard() {
                           <button
                             onClick={() => handleOpenAssignModal(acc)}
                             className="px-2.5 py-1 text-xs text-zinc-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg transition"
-                            title="Vender a revendedor o cambiar asignación"
+                            title="Asignar cuenta completa o pantalla a revendedor"
                           >
-                            {acc.sellerId ? "Reasignar" : "Vender / Asignar"}
+                            {screenStats.isPartial
+                              ? "Asignar Pantalla"
+                              : (screenStats.isFullSellerAccount || acc.sellerId)
+                                ? "Reasignar"
+                                : "Vender / Asignar"}
                           </button>
                           <button
                             onClick={() => {
@@ -3701,7 +4408,8 @@ export default function OwnerDashboard() {
                           </button>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -3739,7 +4447,7 @@ export default function OwnerDashboard() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-6">
               {sellers.map((s) => {
-                const assignedCount = accounts.filter(a => a.sellerId === s.id || a.sellerId === s.email || a.seller === s.name).length;
+                const assignedCount = accounts.filter(a => isAccountAssignedToSeller(a, s)).length;
                 const isSelected = selectedSellerForAccounts === s.id;
                 return (
                   <div 
@@ -3843,11 +4551,7 @@ export default function OwnerDashboard() {
               const activeSellerObj = sellers.find(s => s.id === selectedSellerForAccounts);
               if (!activeSellerObj) return null;
 
-              const sellerAccounts = accounts.filter(a => 
-                a.sellerId === activeSellerObj.id || 
-                a.sellerId === activeSellerObj.email || 
-                a.seller === activeSellerObj.name
-              );
+              const sellerAccounts = accounts.filter(a => isAccountAssignedToSeller(a, activeSellerObj));
 
               const filteredAccounts = sellerAccounts.filter(a =>
                 a.email.toLowerCase().includes(sellerAccountSearch.toLowerCase()) ||
@@ -3890,18 +4594,17 @@ export default function OwnerDashboard() {
 
                       <button
                         onClick={() => {
-                          const availableAcc = accounts.find(a => !a.sellerId);
+                          const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
                           if (availableAcc) {
-                            setSelectedSellerToAssign(activeSellerObj.id);
-                            handleOpenAssignModal(availableAcc);
+                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true);
                           } else {
-                            alert("No hay cuentas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
+                            alert("No hay cuentas ni pantallas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
                           }
                         }}
                         className="px-3.5 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-red-950/60 transition active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Asignar Cuenta</span>
+                        <span>Asignar Cuenta / Pantalla</span>
                       </button>
 
                       <button
@@ -3940,18 +4643,17 @@ export default function OwnerDashboard() {
                       </p>
                       <button
                         onClick={() => {
-                          const availableAcc = accounts.find(a => !a.sellerId);
+                          const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
                           if (availableAcc) {
-                            setSelectedSellerToAssign(activeSellerObj.id);
-                            handleOpenAssignModal(availableAcc);
+                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true);
                           } else {
-                            alert("No hay cuentas libres en stock. Crea o importa una nueva cuenta primero.");
+                            alert("No hay cuentas ni pantallas libres en stock. Crea o importa una nueva cuenta primero.");
                           }
                         }}
                         className="mt-4 px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-red-950/60"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Asignarle Cuenta Ahora</span>
+                        <span>Asignarle Cuenta o Pantalla</span>
                       </button>
                     </div>
                   ) : filteredAccounts.length === 0 ? (
@@ -3963,6 +4665,9 @@ export default function OwnerDashboard() {
                       {filteredAccounts.map((acc) => {
                         const isExpiring = acc.status === "expiring";
                         const isExpired = acc.expirationDate && new Date(acc.expirationDate) < new Date();
+                        const accStats = getAccountScreenStats(acc);
+                        const sellerScreens = getSellerAssignedScreens(acc, activeSellerObj);
+                        const isPerScreenForSeller = !accStats.isFullSellerAccount && sellerScreens.length > 0;
 
                         return (
                           <div 
@@ -3986,6 +4691,24 @@ export default function OwnerDashboard() {
                                 ) : (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
                                     Activa
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mb-2 flex items-center gap-1.5 flex-wrap">
+                                {isPerScreenForSeller ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-950/70 text-indigo-300 border border-indigo-500/40">
+                                    <Monitor className="w-3 h-3" />
+                                    <span>
+                                      {sellerScreens.length === 1
+                                        ? `Pantalla #${sellerScreens[0].screenNumber}`
+                                        : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
+                                    <Tv className="w-3 h-3" />
+                                    <span>Cuenta Completa</span>
                                   </span>
                                 )}
                               </div>
@@ -4023,7 +4746,7 @@ export default function OwnerDashboard() {
                                 </div>
                                 <div>
                                   <span className="text-zinc-500 block">Perfiles:</span>
-                                  <span className="text-zinc-200 font-mono">{acc.profilesOccupied}/{acc.maxProfiles}</span>
+                                  <span className="text-zinc-200 font-mono">{accStats.occupiedCount}/{accStats.total}</span>
                                 </div>
                               </div>
                             </div>
@@ -4054,16 +4777,16 @@ export default function OwnerDashboard() {
                                 <button
                                   onClick={() => handleOpenAssignModal(acc)}
                                   className="px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition"
-                                  title="Reasignar a otro vendedor"
+                                  title="Reasignar o asignar pantalla disponible"
                                 >
-                                  Reasignar
+                                  {accStats.isPartial ? "Asignar" : "Reasignar"}
                                 </button>
                               </div>
 
                               <button
-                                onClick={() => handleQuickUnassign(acc)}
+                                onClick={() => handleQuickUnassignFromSeller(acc, activeSellerObj)}
                                 className="px-2 py-1 text-[11px] text-amber-400 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/30 rounded-lg transition"
-                                title="Quitar cuenta de este vendedor y devolver al stock"
+                                title={isPerScreenForSeller ? "Liberar la(s) pantalla(s) de este vendedor" : "Quitar cuenta de este vendedor y devolver al stock"}
                               >
                                 Quitar
                               </button>
@@ -4838,30 +5561,184 @@ export default function OwnerDashboard() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-zinc-300 mb-1">Cupo Máximo Perfiles</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={formData.maxProfiles}
-                      onChange={(e) => setFormData({ ...formData, maxProfiles: Number(e.target.value) })}
-                      className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-zinc-300 mb-1">Perfiles Vendidos</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={formData.maxProfiles}
-                      value={formData.profilesOccupied}
-                      onChange={(e) => setFormData({ ...formData, profilesOccupied: Number(e.target.value) })}
-                      className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
-                    />
-                  </div>
-                </div>
+                {(() => {
+                  const maxProf = Math.max(1, Number(formData.maxProfiles) || 5);
+                  const currentModalScreens = normalizeAccountScreens({
+                    maxProfiles: maxProf,
+                    occupiedProfiles: formData.profilesOccupied,
+                    screens: formData.screens
+                  });
+                  const occupiedTotal = currentModalScreens.filter(s => s.status !== "available").length;
+                  const hasAssignedSellers = currentModalScreens.some(s => s.status === "assigned");
+
+                  const handleResizeProfiles = (newMaxRaw: number) => {
+                    const newMax = Math.max(1, Math.min(10, Number(newMaxRaw) || 1));
+                    const trimmed = (formData.screens || currentModalScreens).filter(s => s.screenNumber <= newMax);
+                    const resized = normalizeAccountScreens({
+                      maxProfiles: newMax,
+                      occupiedProfiles: Math.min(occupiedTotal, newMax),
+                      screens: trimmed
+                    });
+                    setFormData({
+                      ...formData,
+                      maxProfiles: newMax,
+                      profilesOccupied: resized.filter(s => s.status !== "available").length,
+                      screens: resized
+                    });
+                  };
+
+                  const handleChangeOccupiedInput = (newOccRaw: number) => {
+                    const targetOcc = Math.max(0, Math.min(maxProf, Number(newOccRaw) || 0));
+                    let next = [...currentModalScreens];
+                    let currOcc = next.filter(s => s.status !== "available").length;
+
+                    if (targetOcc > currOcc) {
+                      for (let i = 0; i < next.length && currOcc < targetOcc; i++) {
+                        if (next[i].status === "available") {
+                          next[i] = {
+                            screenNumber: next[i].screenNumber,
+                            status: "sold",
+                            soldBy: "owner",
+                            customerName: formData.customerName || undefined
+                          };
+                          currOcc++;
+                        }
+                      }
+                    } else if (targetOcc < currOcc) {
+                      for (let i = next.length - 1; i >= 0 && currOcc > targetOcc; i--) {
+                        if (next[i].status === "sold") {
+                          next[i] = { screenNumber: next[i].screenNumber, status: "available" };
+                          currOcc--;
+                        }
+                      }
+                      for (let i = next.length - 1; i >= 0 && currOcc > targetOcc; i--) {
+                        if (next[i].status === "assigned") {
+                          next[i] = { screenNumber: next[i].screenNumber, status: "available" };
+                          currOcc--;
+                        }
+                      }
+                    }
+
+                    const stillHasAssigned = next.some(s => s.status === "assigned");
+                    setFormData({
+                      ...formData,
+                      profilesOccupied: next.filter(s => s.status !== "available").length,
+                      screens: next,
+                      assignmentType: !stillHasAssigned && formData.assignmentType === "screens" ? undefined : formData.assignmentType,
+                      seller: !stillHasAssigned && formData.assignmentType === "screens" ? "Sin Asignar (En Stock)" : formData.seller
+                    });
+                  };
+
+                  const handleToggleSlot = (screenNumber: number) => {
+                    const next = currentModalScreens.map((slot) => {
+                      if (slot.screenNumber !== screenNumber) return slot;
+                      if (slot.status === "available") {
+                        return {
+                          screenNumber: slot.screenNumber,
+                          status: "sold" as const,
+                          soldBy: "owner" as const,
+                          customerName: formData.customerName || undefined,
+                          assignedAt: new Date().toISOString()
+                        };
+                      }
+                      return { screenNumber: slot.screenNumber, status: "available" as const };
+                    });
+                    const stillHasAssigned = next.some(s => s.status === "assigned");
+                    const newOcc = next.filter(s => s.status !== "available").length;
+                    const newAssignType = stillHasAssigned
+                      ? (next.every(s => s.status === "assigned" && s.sellerId === next[0]?.sellerId) && formData.assignmentType === "full"
+                          ? "full"
+                          : "screens")
+                      : undefined;
+                    setFormData({
+                      ...formData,
+                      profilesOccupied: newOcc,
+                      screens: next,
+                      assignmentType: newAssignType,
+                      seller: !stillHasAssigned ? "Sin Asignar (En Stock)" : formData.seller
+                    });
+                  };
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-medium text-zinc-300 mb-1">Cupo Máximo Perfiles</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={formData.maxProfiles}
+                            onChange={(e) => handleResizeProfiles(Number(e.target.value))}
+                            className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-medium text-zinc-300 mb-1">Perfiles Vendidos</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={formData.maxProfiles}
+                            value={occupiedTotal}
+                            onChange={(e) => handleChangeOccupiedInput(Number(e.target.value))}
+                            className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#121212] border border-[#262626]">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <Monitor className="w-3.5 h-3.5 text-[#E50914]" />
+                            <span>Estado de Pantallas ({maxProf - occupiedTotal} libres / {maxProf})</span>
+                          </span>
+                          <span className="text-[10px] text-zinc-500">Clic para marcar/liberar</span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {currentModalScreens.map((slot) => {
+                            const isSoldOwner = slot.status === "sold";
+                            const isAssigned = slot.status === "assigned";
+                            return (
+                              <button
+                                key={slot.screenNumber}
+                                type="button"
+                                onClick={() => handleToggleSlot(slot.screenNumber)}
+                                title={
+                                  slot.status === "available"
+                                    ? `Pantalla #${slot.screenNumber} disponible — clic para marcar vendida (Owner)`
+                                    : isAssigned
+                                      ? `Pantalla #${slot.screenNumber} asignada a ${slot.sellerName || "Revendedor"} — clic para liberar`
+                                      : `Pantalla #${slot.screenNumber} vendida (Owner) — clic para liberar`
+                                }
+                                className={`p-2 rounded-lg border text-center transition flex flex-col items-center justify-center gap-0.5 ${
+                                  slot.status === "available"
+                                    ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/40"
+                                    : isAssigned
+                                      ? "bg-zinc-800/90 border-zinc-600/70 text-zinc-300 hover:border-amber-500/60"
+                                      : "bg-zinc-800/80 border-zinc-600/60 text-zinc-400 hover:border-amber-500/60"
+                                }`}
+                              >
+                                <span className="font-mono font-black text-[11px]">P{slot.screenNumber}</span>
+                                <span className="text-[9px] truncate w-full">
+                                  {slot.status === "available"
+                                    ? "Libre"
+                                    : isAssigned
+                                      ? (slot.sellerName || "Vendedor").split(" ")[0]
+                                      : "Owner"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {hasAssignedSellers && (
+                          <p className="text-[10px] text-zinc-500 mt-1.5">
+                            Las pantallas en gris ya están vendidas o asignadas; haz clic sobre una pantalla ocupada si deseas liberarla a stock.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -4912,14 +5789,48 @@ export default function OwnerDashboard() {
                     <label className="block font-medium text-zinc-300 mb-1">Vendedor Asignado</label>
                     <select
                       value={formData.seller}
-                      onChange={(e) => setFormData({ ...formData, seller: e.target.value })}
-                      className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
+                      disabled={formData.assignmentType === "screens"}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matched = sellers.find(s => s.name === val);
+                        const baseScreens = normalizeAccountScreens({
+                          maxProfiles: formData.maxProfiles,
+                          occupiedProfiles: formData.profilesOccupied,
+                          screens: formData.screens
+                        });
+                        const nextScreens = matched
+                          ? Array.from({ length: Math.max(1, formData.maxProfiles) }, (_, idx) => ({
+                              screenNumber: idx + 1,
+                              status: "assigned" as const,
+                              sellerId: matched.id,
+                              sellerName: matched.name,
+                              soldBy: "seller" as const
+                            }))
+                          : baseScreens.map(s =>
+                              s.status === "assigned" ? { screenNumber: s.screenNumber, status: "available" as const } : s
+                            );
+                        setFormData({
+                          ...formData,
+                          seller: val,
+                          assignmentType: matched ? "full" : undefined,
+                          profilesOccupied: nextScreens.filter(s => s.status !== "available").length,
+                          screens: nextScreens
+                        });
+                      }}
+                      className={`w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914] ${
+                        formData.assignmentType === "screens" ? "opacity-60 cursor-not-allowed" : ""
+                      }`}
                     >
                       <option value="Sin Asignar (En Stock)">Sin Asignar (En Stock)</option>
                       {sellers.map((s) => (
                         <option key={s.id} value={s.name}>{s.name} ({s.email})</option>
                       ))}
                     </select>
+                    {formData.assignmentType === "screens" && (
+                      <p className="text-[10px] text-indigo-400 mt-1">
+                        Cuenta asignada por pantallas individuales. Libera o edita las pantallas arriba o desde &quot;Asignar&quot;.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block font-medium text-zinc-300 mb-1">Notas / Observaciones</label>
@@ -4954,63 +5865,278 @@ export default function OwnerDashboard() {
         )}
 
         {/* MODAL ASIGNAR VENDEDOR */}
-        {isAssignModalOpen && assigningAccount && (
+        {isAssignModalOpen && assigningAccount && (() => {
+          const modalStats = getAccountScreenStats(assigningAccount);
+          const canAssignFull = true;
+          const accountsWithFreeScreens = accounts.filter(a => getAccountScreenStats(a).availableCount > 0);
+          const isConfirmDisabled =
+            assignMode === "screen" && (!selectedScreenNumber || !selectedSellerToAssign);
+
+          return (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-md rounded-2xl p-6 shadow-2xl shadow-black/90 animate-in fade-in zoom-in duration-200">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-red-600/20 text-[#E50914] flex items-center justify-center border border-red-500/30">
-                  <UserCheck className="w-5 h-5" />
+            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl shadow-black/90 animate-in fade-in zoom-in duration-200">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-red-600/20 text-[#E50914] flex items-center justify-center border border-red-500/30 shrink-0">
+                    <UserCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-black text-white">Vender / Asignar a Revendedor</h3>
+                    <p className="text-xs text-zinc-400 truncate">{assigningAccount.platform} • {assigningAccount.email}</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-lg font-black text-white">Vender / Asignar Cuenta a Revendedor</h3>
-                  <p className="text-xs text-zinc-400">{assigningAccount.platform} • {assigningAccount.email}</p>
+                <button
+                  type="button"
+                  onClick={() => setIsAssignModalOpen(false)}
+                  className="text-zinc-500 hover:text-white p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Selector de cuenta si se abrió desde la ficha de un revendedor */}
+              {allowAccountSwitchInAssign && accountsWithFreeScreens.length > 0 && (
+                <div className="mb-4">
+                  <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                    Cuenta de Origen ({accountsWithFreeScreens.length} con cupo disponible)
+                  </label>
+                  <select
+                    value={assigningAccount.id}
+                    onChange={(e) => {
+                      const nextAcc = accounts.find(a => a.id === e.target.value);
+                      if (!nextAcc) return;
+                      const nextStats = getAccountScreenStats(nextAcc);
+                      const hasPartial = nextStats.occupiedCount > 0 && !nextStats.isFullSellerAccount;
+                      const nextMode: "full" | "screen" =
+                        hasPartial || nextAcc.assignmentType === "screens" ? "screen" : assignMode;
+                      setAssigningAccount(nextAcc);
+                      setAssignMode(nextMode);
+                      setSelectedScreenNumber(
+                        nextMode === "screen" ? (nextStats.availableScreens[0]?.screenNumber ?? null) : null
+                      );
+                      setAssignSalePrice(getDefaultAssignPrice(nextAcc, nextMode));
+                    }}
+                    className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#E50914] font-mono"
+                  >
+                    {accountsWithFreeScreens.map((a) => {
+                      const st = getAccountScreenStats(a);
+                      return (
+                        <option key={a.id} value={a.id}>
+                          {a.platform} - {a.email} ({st.availableCount}/{st.total} disp.)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {/* Selector de modalidad: Cuenta Completa vs Pantalla */}
+              <div className="mb-5">
+                <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2">
+                  Modalidad de Asignación
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!canAssignFull}
+                    onClick={() => {
+                      setAssignMode("full");
+                      setSelectedScreenNumber(null);
+                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "full"));
+                    }}
+                    className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
+                      !canAssignFull
+                        ? "bg-zinc-900/70 border-zinc-800 text-zinc-600 cursor-not-allowed opacity-60"
+                        : assignMode === "full"
+                          ? "bg-red-950/40 border-[#E50914] text-white shadow-md shadow-red-950/30"
+                          : "bg-[#121212] border-[#2a2a2a] text-zinc-300 hover:border-zinc-700"
+                    }`}
+                  >
+                    <Tv className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "full" && canAssignFull ? "text-[#E50914]" : "text-zinc-500"}`} />
+                    <div>
+                      <div className="font-bold text-xs">Cuenta Completa</div>
+                      <div className="text-[10px] text-zinc-500">
+                        {canAssignFull
+                          ? `Todas las ${modalStats.total} pantallas`
+                          : "Ya tiene ventas por pantalla"}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssignMode("screen");
+                      const firstAvail = modalStats.availableScreens[0]?.screenNumber ?? null;
+                      setSelectedScreenNumber(firstAvail);
+                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "screen"));
+                    }}
+                    className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
+                      assignMode === "screen"
+                        ? "bg-red-950/40 border-[#E50914] text-white shadow-md shadow-red-950/30"
+                        : "bg-[#121212] border-[#2a2a2a] text-zinc-300 hover:border-zinc-700"
+                    }`}
+                  >
+                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "screen" ? "text-[#E50914]" : "text-zinc-500"}`} />
+                    <div>
+                      <div className="font-bold text-xs">1 Pantalla</div>
+                      <div className="text-[10px] text-zinc-500">
+                        {modalStats.availableCount} de {modalStats.total} disponibles
+                      </div>
+                    </div>
+                  </button>
                 </div>
               </div>
 
-              <div className="space-y-3 my-5">
-                <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                  Selecciona el Vendedor Responsable
-                </label>
-                <div className="space-y-2">
-                  <div
-                    onClick={() => setSelectedSellerToAssign("")}
-                    className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
-                      selectedSellerToAssign === ""
-                        ? "bg-red-950/40 border-[#E50914] text-white"
-                        : "bg-[#121212] border-[#2a2a2a] text-zinc-400 hover:border-zinc-700"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-semibold text-xs text-amber-400">Sin Asignar (Dejar en Stock Libre)</div>
-                      <div className="text-[11px] text-zinc-500">Disponible para la tienda general</div>
-                    </div>
-                    {selectedSellerToAssign === "" && <Check className="w-4 h-4 text-[#E50914]" />}
+              {/* Selección de pantalla cuando assignMode === "screen" */}
+              {assignMode === "screen" && (
+                <div className="mb-5 p-3.5 rounded-xl bg-[#121212] border border-[#2a2a2a]">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <label className="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider">
+                      Selecciona la Pantalla a Asignar
+                    </label>
+                    <span className="text-[10px] text-zinc-400 font-mono">
+                      {modalStats.availableCount}/{modalStats.total} libres
+                    </span>
                   </div>
 
-                  {sellers.map((s) => (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {modalStats.screens.map((slot) => {
+                      const isAvailable = slot.status === "available";
+                      const isSelected = isAvailable && selectedScreenNumber === slot.screenNumber;
+
+                      if (!isAvailable) {
+                        const takenReason =
+                          slot.status === "assigned"
+                            ? slot.sellerName || "Revendedor"
+                            : slot.customerName || "Owner";
+                        return (
+                          <button
+                            key={slot.screenNumber}
+                            type="button"
+                            disabled
+                            title={`Pantalla #${slot.screenNumber} ya vendida (${takenReason})`}
+                            className="p-2.5 rounded-xl border bg-zinc-800/75 border-zinc-700/60 text-zinc-500 opacity-65 cursor-not-allowed text-left flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <span className="font-mono font-bold text-xs text-zinc-400">
+                                Pantalla #{slot.screenNumber}
+                              </span>
+                              <Lock className="w-3 h-3 text-zinc-500 shrink-0" />
+                            </div>
+                            <span className="text-[10px] text-zinc-500 truncate w-full">
+                              Vendida ({takenReason})
+                            </span>
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={slot.screenNumber}
+                          type="button"
+                          onClick={() => setSelectedScreenNumber(slot.screenNumber)}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-0.5 ${
+                            isSelected
+                              ? "bg-red-950/50 border-[#E50914] text-white shadow-md shadow-red-950/40"
+                              : "bg-[#181818] border-emerald-500/35 text-zinc-200 hover:border-emerald-400 hover:bg-emerald-950/20"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span className="font-mono font-bold text-xs">
+                              Pantalla #{slot.screenNumber}
+                            </span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-[#E50914] shrink-0" />}
+                          </div>
+                          <span className={`text-[10px] font-semibold ${isSelected ? "text-red-300" : "text-emerald-400"}`}>
+                            Disponible
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {modalStats.availableCount === 0 && (
+                    <div className="mt-2.5 p-2 rounded-lg bg-amber-950/40 border border-amber-500/30 text-[11px] text-amber-300">
+                      Todas las pantallas de esta cuenta ya están vendidas o asignadas (marcadas en gris).
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-3 my-4">
+                <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+                  Selecciona el Vendedor Responsable
+                </label>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {assignMode === "full" && (
                     <div
-                      key={s.id}
-                      onClick={() => setSelectedSellerToAssign(s.id)}
+                      onClick={() => setSelectedSellerToAssign("")}
                       className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
-                        selectedSellerToAssign === s.id
+                        selectedSellerToAssign === ""
                           ? "bg-red-950/40 border-[#E50914] text-white"
                           : "bg-[#121212] border-[#2a2a2a] text-zinc-400 hover:border-zinc-700"
                       }`}
                     >
                       <div>
-                        <div className="font-semibold text-xs text-white">{s.name}</div>
-                        <div className="text-[11px] text-zinc-500">{s.phone} • {s.activeAccountsCount} cuentas asignadas</div>
+                        <div className="font-semibold text-xs text-amber-400">Sin Asignar (Devolver a Stock Libre)</div>
+                        <div className="text-[11px] text-zinc-500">Disponible para la tienda general</div>
                       </div>
-                      {selectedSellerToAssign === s.id && <Check className="w-4 h-4 text-[#E50914]" />}
+                      {selectedSellerToAssign === "" && <Check className="w-4 h-4 text-[#E50914]" />}
                     </div>
-                  ))}
+                  )}
+
+                  {sellers.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-[#121212] border border-[#2a2a2a] text-xs text-zinc-500 text-center">
+                      No hay revendedores registrados. Crea uno primero en la pestaña Vendedores.
+                    </div>
+                  ) : (
+                    sellers.map((s) => {
+                      const sellerLiveCount = accounts.filter(a => isAccountAssignedToSeller(a, s)).length;
+                      return (
+                        <div
+                          key={s.id}
+                          onClick={() => setSelectedSellerToAssign(s.id)}
+                          className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
+                            selectedSellerToAssign === s.id
+                              ? "bg-red-950/40 border-[#E50914] text-white"
+                              : "bg-[#121212] border-[#2a2a2a] text-zinc-400 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div>
+                            <div className="font-semibold text-xs text-white">{s.name}</div>
+                            <div className="text-[11px] text-zinc-500">{s.phone} • {sellerLiveCount} asignadas</div>
+                          </div>
+                          {selectedSellerToAssign === s.id && <Check className="w-4 h-4 text-[#E50914]" />}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
+
+              {(assignMode === "screen" || selectedSellerToAssign !== "") && (
+                <div className="mb-4">
+                  <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
+                    Precio Cobrado al Revendedor ($)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={assignSalePrice}
+                    onChange={(e) => setAssignSalePrice(Number(e.target.value))}
+                    className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#E50914]"
+                  />
+                </div>
+              )}
 
               <div className="mb-4 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  Al seleccionar un revendedor y confirmar, la cuenta pasará a estado <strong>Vendida</strong> y se registrará automáticamente en el <strong>Libro de Ventas</strong> con el precio mayorista.
+                  {assignMode === "screen"
+                    ? "Al confirmar, solo la pantalla seleccionada quedará asignada a este revendedor y pasará a aparecer en gris para futuros clientes. Las demás pantallas libres seguirán disponibles."
+                    : "Al seleccionar un revendedor y confirmar, la cuenta completa pasará a estado Vendida y se registrará automáticamente en el Libro de Ventas."}
                 </span>
               </div>
 
@@ -5024,15 +6150,23 @@ export default function OwnerDashboard() {
                 </button>
                 <button
                   type="button"
+                  disabled={isConfirmDisabled}
                   onClick={handleSaveAssignment}
-                  className="px-5 py-2 rounded-xl bg-[#E50914] hover:bg-[#b80710] text-white font-bold shadow-lg shadow-red-950/40 transition"
+                  className={`px-5 py-2 rounded-xl font-bold shadow-lg transition ${
+                    isConfirmDisabled
+                      ? "bg-zinc-700 text-zinc-400 cursor-not-allowed"
+                      : "bg-[#E50914] hover:bg-[#b80710] text-white shadow-red-950/40"
+                  }`}
                 >
-                  Confirmar Venta y Asignación
+                  {assignMode === "screen"
+                    ? (selectedScreenNumber ? `Asignar Pantalla #${selectedScreenNumber}` : "Asignar Pantalla")
+                    : (selectedSellerToAssign ? "Confirmar Venta y Asignación" : "Devolver a Stock Libre")}
                 </button>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* MODAL IMPORTAR EXCEL / CSV */}
         {isExcelModalOpen && (
@@ -5178,14 +6312,16 @@ export default function OwnerDashboard() {
                   type="file"
                   accept=".xlsx, .xls, .csv"
                   onChange={handleExcelFileUpload}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                 />
-                <Upload className="w-10 h-10 text-[#E50914] mx-auto mb-2 opacity-80 group-hover:scale-110 transition" />
-                <div className="text-sm font-semibold text-white">
-                  {excelFile ? excelFile.name : "Selecciona o arrastra tu archivo Excel / CSV aquí"}
-                </div>
-                <div className="text-xs text-zinc-500 mt-1">
-                  Formatos soportados: .xlsx, .xls, .csv
+                <div className="pointer-events-none">
+                  <Upload className="w-10 h-10 text-[#E50914] mx-auto mb-2 opacity-80 group-hover:scale-110 transition" />
+                  <div className="text-sm font-semibold text-white">
+                    {excelFile ? excelFile.name : "Selecciona o arrastra tu archivo Excel / CSV aquí"}
+                  </div>
+                  <div className="text-xs text-zinc-500 mt-1">
+                    Formatos soportados: .xlsx, .xls, .csv
+                  </div>
                 </div>
               </div>
 
@@ -5230,34 +6366,41 @@ export default function OwnerDashboard() {
                       </thead>
                       <tbody className="divide-y divide-[#262626]">
                         {excelPreviewData.slice(0, 20).map((row: any, i) => {
-                          const rawVer = String(row["Verificada (Sí/No)"] || row["Verificada"] || row["Verificado"] || row["Sirve"] || row["Estado de Verificación"] || "Sí").toLowerCase();
+                          const rawVer = String(
+                            getRowValue(row, ["Verificada (Sí/No)", "Verificada", "Verificado", "Sirve", "Estado de Verificación", "Estado", "Status"]) || "Sí"
+                          ).toLowerCase();
                           let verStatus: "verified" | "payment_failed" | "unreviewed" = "verified";
                           if (rawVer.includes("caida") || rawVer.includes("pago") || rawVer.includes("no") || rawVer === "false" || rawVer === "0" || rawVer.includes("falla")) {
                             verStatus = "payment_failed";
                           } else if (rawVer.includes("sin") || rawVer.includes("revisar") || rawVer.includes("pendiente") || rawVer.includes("amarill")) {
                             verStatus = "unreviewed";
                           }
+                          const rowPlat = getRowValue(row, ["Plataforma", "Servicio", "Platform", "Tipo", "Service"]);
                           const platDisplay = selectedImportPlatform !== "auto" 
                             ? selectedImportPlatform 
-                            : (row["Plataforma"] || row["Servicio"] || "Netflix");
-                          const assignedCol = row["Vendido a / Asignado a"] || row["Vendido a"] || row["Cliente"] || row["Vendedor"] || "Sin Asignar";
+                            : (rowPlat || "Netflix");
+                          const rowCountry = getRowValue(row, ["País", "Pais", "Country", "Region", "Ubicacion"]) || "Global";
+                          const rowEmail = getRowValue(row, ["Correo", "Email", "Usuario", "Mail", "Cuenta", "User"]) || "-";
+                          const rowPass = getRowValue(row, ["Clave", "Contraseña", "Password", "Pass", "Pin"]) || "••••••••";
+                          const rowExp = getRowValue(row, ["Fecha Vencimiento", "Vencimiento", "Expiration", "Fecha", "Fecha Fin", "Caducidad"]) || "";
+                          const assignedCol = getRowValue(row, ["Vendido a / Asignado a", "Vendido a", "Cliente", "Vendedor", "Asignado a", "Seller"]) || "Sin Asignar";
 
                           return (
                             <tr key={i} className="hover:bg-[#1a1a1a]">
                               <td className="py-2 px-3 font-semibold text-cyan-300">
                                 <span className="inline-flex items-center gap-1">
                                   <Globe className="w-3 h-3 text-cyan-400/80 shrink-0" />
-                                  <span>{row["País"] || row["Pais"] || row["Country"] || "Global"}</span>
+                                  <span>{rowCountry}</span>
                                 </span>
                               </td>
                               <td className="py-2 px-3 font-semibold text-white">
                                 {platDisplay}
                               </td>
                               <td className="py-2 px-3 font-mono text-zinc-200">
-                                {row["Correo"] || row["Email"] || "-"}
+                                {rowEmail}
                               </td>
                               <td className="py-2 px-3 font-mono text-zinc-400">
-                                {row["Clave"] || row["Contraseña"] || "••••••••"}
+                                {rowPass}
                               </td>
                               <td className="py-2 px-3 text-center whitespace-nowrap">
                                 {verStatus === "verified" && (
@@ -5280,7 +6423,7 @@ export default function OwnerDashboard() {
                                 )}
                               </td>
                               <td className="py-2 px-3 text-zinc-400 font-mono">
-                                {String(row["Fecha Vencimiento"] || row["Vencimiento"] || "").substring(0, 10) || "30 días"}
+                                {String(rowExp).substring(0, 10) || "30 días"}
                               </td>
                               <td className="py-2 px-3 text-amber-300 font-medium">
                                 {assignedCol}
@@ -5716,7 +6859,7 @@ export default function OwnerDashboard() {
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val === "manual") {
-                          setSaleForm({ ...saleForm, selectedAccountId: "manual" });
+                          setSaleForm({ ...saleForm, selectedAccountId: "manual", selectedScreenNumber: null });
                         } else {
                           const acc = accounts.find(a => a.id === val);
                           if (acc) {
@@ -5725,6 +6868,8 @@ export default function OwnerDashboard() {
                             const price = saleForm.type === "mayor"
                               ? (plat?.wholesalePrice || 2.5)
                               : (plat?.retailPrice || plat?.price || 3.5);
+                            const accStats = getAccountScreenStats(acc);
+                            const firstAvail = accStats.availableScreens[0]?.screenNumber ?? null;
                             setSaleForm({
                               ...saleForm,
                               selectedAccountId: acc.id,
@@ -5733,7 +6878,8 @@ export default function OwnerDashboard() {
                               costPrice: cost,
                               salePrice: price,
                               profit: Math.max(0, price - cost),
-                              customerName: acc.customerName || saleForm.customerName
+                              customerName: acc.customerName || saleForm.customerName,
+                              selectedScreenNumber: firstAvail
                             });
                           }
                         }
@@ -5741,14 +6887,75 @@ export default function OwnerDashboard() {
                       className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
                     >
                       <option value="manual">Cuenta Externa / Manual</option>
-                      {accounts.map(a => (
-                        <option key={a.id} value={a.id}>
-                          {a.platform} - {a.email} ({a.status})
-                        </option>
-                      ))}
+                      {accounts.map(a => {
+                        const st = getAccountScreenStats(a);
+                        return (
+                          <option key={a.id} value={a.id}>
+                            {a.platform} - {a.email} ({st.availableCount}/{st.total} disp.)
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>
+
+                {/* Selector de Pantalla al vender cuenta de stock al detal */}
+                {saleForm.selectedAccountId !== "manual" && saleForm.type === "detal" && (() => {
+                  const linkedAcc = accounts.find(a => a.id === saleForm.selectedAccountId);
+                  if (!linkedAcc) return null;
+                  const linkedStats = getAccountScreenStats(linkedAcc);
+                  return (
+                    <div className="p-3 rounded-xl bg-[#121212] border border-[#262626]">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Pantalla a Vender ({linkedStats.availableCount}/{linkedStats.total} disponibles)</span>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                        {linkedStats.screens.map((slot) => {
+                          const isAvail = slot.status === "available";
+                          const isSelected = isAvail && saleForm.selectedScreenNumber === slot.screenNumber;
+                          if (!isAvail) {
+                            const takenBy = slot.status === "assigned" ? (slot.sellerName || "Vendedor") : (slot.customerName || "Owner");
+                            return (
+                              <button
+                                key={slot.screenNumber}
+                                type="button"
+                                disabled
+                                title={`Pantalla #${slot.screenNumber} ya vendida (${takenBy})`}
+                                className="p-2 rounded-lg border bg-zinc-800/75 border-zinc-700/60 text-zinc-500 opacity-65 cursor-not-allowed text-center flex flex-col items-center gap-0.5"
+                              >
+                                <span className="font-mono font-bold text-[11px]">P{slot.screenNumber}</span>
+                                <span className="text-[9px] truncate w-full">{takenBy}</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <button
+                              key={slot.screenNumber}
+                              type="button"
+                              onClick={() => setSaleForm({ ...saleForm, selectedScreenNumber: slot.screenNumber })}
+                              className={`p-2 rounded-lg border text-center transition flex flex-col items-center gap-0.5 ${
+                                isSelected
+                                  ? "bg-emerald-950/60 border-emerald-400 text-white shadow-sm"
+                                  : "bg-[#181818] border-emerald-500/30 text-zinc-200 hover:border-emerald-400"
+                              }`}
+                            >
+                              <span className="font-mono font-bold text-[11px]">P{slot.screenNumber}</span>
+                              <span className="text-[9px] text-emerald-400">Libre</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {linkedStats.availableCount === 0 && (
+                        <p className="text-[10px] text-amber-400 mt-1.5">
+                          Todas las pantallas de esta cuenta ya están ocupadas (en gris); se registrará la venta solo en el libro.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Correo si es manual */}
                 {saleForm.selectedAccountId === "manual" && (

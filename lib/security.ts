@@ -232,7 +232,14 @@ export function sanitizeStreamingLink(url: string): string | null {
     ];
 
     const isMatch = validDomains.some(d => parsed.hostname === d || parsed.hostname.endsWith(`.${d}`));
-    return isMatch ? cleaned : null;
+    if (!isMatch) return null;
+
+    // Descartar logotipos de Netflix, enlaces de rastreo de imágenes o páginas de navegación general
+    if (cleaned.includes("URL_LOGO") || cleaned.includes("lkid=URL_LOGO") || parsed.pathname === "/browse") {
+      return null;
+    }
+
+    return cleaned;
   } catch {
     return null;
   }

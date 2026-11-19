@@ -1,6 +1,8 @@
 import {
   getAccountsFromFirestore,
   saveAccountsToFirestore,
+  saveSingleAccountToFirestore,
+  deleteAccountFromFirestore,
   deleteAccountsBatchFromFirestore,
   getUsersFromFirestore,
   saveUserToFirestore,
@@ -22,12 +24,22 @@ export interface SystemUser {
   status: "active" | "suspended";
 }
 
+export interface ScreenSlot {
+  screenNumber: number; // 1 .. maxProfiles
+  status: "available" | "assigned" | "sold"; // "sold" = vendida por owner / cliente directo; "assigned" = asignada a revendedor
+  sellerId?: string;
+  sellerName?: string;
+  customerName?: string;
+  soldBy?: "owner" | "seller";
+  assignedAt?: string;
+}
+
 export interface StoredStreamingAccount {
   id: string;
   platform: string;
   email: string;
   password?: string;
-  sellerId?: string; // id o email del vendedor
+  sellerId?: string; // id o email del vendedor (cuando es cuenta completa)
   sellerName?: string;
   maxProfiles: number;
   occupiedProfiles: number;
@@ -41,6 +53,9 @@ export interface StoredStreamingAccount {
   customerName?: string; // cliente o a quién se le vendió (opcional)
   importBatchId?: string; // identificador único del lote importado
   importedAt?: string; // fecha ISO de cuando se importó
+  assignmentType?: "full" | "screens"; // "full" = cuenta completa, "screens" = asignación individual por pantallas
+  screens?: ScreenSlot[]; // detalle individual de cada pantalla (1..maxProfiles)
+  updated_at?: string; // marca de tiempo ISO de la última modificación
 }
 
 export type VerificationStatus = "verified" | "payment_failed" | "failed";
@@ -127,6 +142,29 @@ const STORAGE_KEY_CATALOG = "streamhub_catalog_platforms";
 const STORAGE_KEY_SALES = "streamhub_sales_records";
 const STORAGE_KEY_EXPENSES = "streamhub_expense_records";
 const STORAGE_KEY_REMINDERS = "streamhub_calendar_reminders";
+const STORAGE_KEY_DELETED_ACCOUNTS = "streamhub_deleted_account_ids";
+
+export function getDeletedAccountIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DELETED_ACCOUNTS);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function recordDeletedAccountId(id: string) {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    const ids = getDeletedAccountIds();
+    ids.add(id);
+    const arr = Array.from(ids).slice(-500);
+    localStorage.setItem(STORAGE_KEY_DELETED_ACCOUNTS, JSON.stringify(arr));
+  } catch {}
+}
 
 export const DEFAULT_PLATFORMS: CatalogPlatform[] = [
   { 
@@ -230,20 +268,121 @@ export async function syncAccountsFromCloud(force: boolean = false): Promise<Sto
   try {
     const cloudAccounts = await getAccountsFromFirestore();
     const stored = localStorage.getItem(STORAGE_KEY_ACCOUNTS);
-    const local = stored ? JSON.parse(stored) : [];
+    let local: StoredStreamingAccount[] = [];
+    if (stored) {
+      try {
+        local = JSON.parse(stored);
+      } catch {
+        local = [];
+      }
+    }
+
+    const deletedIds = getDeletedAccountIds();
 
     if (cloudAccounts && cloudAccounts.length > 0) {
-      const sanitizedCloud = cloudAccounts.map(a => ({
-        ...a,
-        email: cleanAccountEmail(a.email)
-      }));
-      const serializedCloud = JSON.stringify(sanitizedCloud);
-      // Solo disparar evento y actualizar si los datos realmente cambiaron
-      if (stored !== serializedCloud) {
-        localStorage.setItem(STORAGE_KEY_ACCOUNTS, serializedCloud);
+      // 1. Filtrar cuentas que hayan sido explícitamente eliminadas
+      const validCloudAccounts = cloudAccounts.filter(a => {
+        if (deletedIds.has(a.id)) {
+          deleteAccountFromFirestore(a.id).catch(console.warn);
+          return false;
+        }
+        return true;
+      });
+
+      // Mapear cuentas de la nube por ID y email limpio
+      const cloudMap = new Map<string, StoredStreamingAccount>();
+      const cloudEmailMap = new Map<string, StoredStreamingAccount>();
+      validCloudAccounts.forEach(a => {
+        const cleanA = { ...a, email: cleanAccountEmail(a.email) };
+        if (cleanA.id) cloudMap.set(cleanA.id, cleanA);
+        if (cleanA.email) cloudEmailMap.set(cleanA.email.toLowerCase().trim(), cleanA);
+      });
+
+      const merged: StoredStreamingAccount[] = [];
+      const handledCloudIds = new Set<string>();
+      const newLocalAccountsToUpload: StoredStreamingAccount[] = [];
+
+      // 2. Revisar cuentas locales para preservar las recién creadas o importadas
+      local.forEach(loc => {
+        if (!loc || deletedIds.has(loc.id)) return;
+        const cleanLocEmail = cleanAccountEmail(loc.email).toLowerCase().trim();
+
+        // Si es una cuenta dummy inicial y ya hay cuentas reales en la nube, ignorar dummy
+        if ((loc.id === "acc-1" || loc.id === "acc-2") && validCloudAccounts.length > 0) {
+          return;
+        }
+
+        const cloudMatch = (loc.id && cloudMap.get(loc.id)) || (cleanLocEmail && cloudEmailMap.get(cleanLocEmail));
+        if (cloudMatch) {
+          const locTime = loc.updated_at ? new Date(loc.updated_at).getTime() : 0;
+          const cloudTime = cloudMatch.updated_at ? new Date(cloudMatch.updated_at).getTime() : 0;
+
+          const locIsAssigned = Boolean(
+            loc.sellerId ||
+            (loc.screens && loc.screens.some(s => s.status !== "available")) ||
+            (loc.customerName && loc.customerName !== "Sin Asignar (En Stock)")
+          );
+          const cloudIsAssigned = Boolean(
+            cloudMatch.sellerId ||
+            (cloudMatch.screens && cloudMatch.screens.some(s => s.status !== "available")) ||
+            (cloudMatch.customerName && cloudMatch.customerName !== "Sin Asignar (En Stock)")
+          );
+
+          // Si local fue modificado más recientemente o si local tiene una asignación nueva que la nube aún no refleja
+          if (locTime > cloudTime || (locIsAssigned && !cloudIsAssigned)) {
+            const mergedAcc: StoredStreamingAccount = {
+              ...cloudMatch,
+              ...loc,
+              screens: loc.screens || cloudMatch.screens,
+              updated_at: loc.updated_at || new Date().toISOString()
+            };
+            merged.push(mergedAcc);
+            newLocalAccountsToUpload.push(mergedAcc);
+          } else {
+            // La nube es más reciente o igual: usar cloudMatch pero preservar pantallas locales si cloud no las tenía
+            const mergedAcc: StoredStreamingAccount = {
+              ...loc,
+              ...cloudMatch,
+              screens: (cloudMatch.screens && cloudMatch.screens.length > 0) ? cloudMatch.screens : loc.screens,
+              assignmentType: cloudMatch.assignmentType || loc.assignmentType
+            };
+            merged.push(mergedAcc);
+          }
+          handledCloudIds.add(cloudMatch.id);
+        } else {
+          // Cuenta NUEVA en local que aún no ha subido a la nube: PRESERVARLA y subirla
+          const cleanLoc = {
+            ...loc,
+            email: cleanAccountEmail(loc.email),
+            updated_at: loc.updated_at || new Date().toISOString()
+          };
+          merged.push(cleanLoc);
+          newLocalAccountsToUpload.push(cleanLoc);
+        }
+      });
+
+      // 3. Agregar cualquier cuenta de la nube que no estuviera en local
+      validCloudAccounts.forEach(c => {
+        if (!handledCloudIds.has(c.id)) {
+          merged.push({ ...c, email: cleanAccountEmail(c.email) });
+        }
+      });
+
+      // 4. Si encontramos cuentas locales no sincronizadas, subirlas a Firestore
+      if (newLocalAccountsToUpload.length > 0) {
+        saveAccountsToFirestore(newLocalAccountsToUpload).catch(err => {
+          console.warn("[SYNC] Error subiendo cuentas locales pendientes a Firestore:", err);
+        });
+      }
+
+      // 5. Guardar el resultado combinado en localStorage
+      const serialized = JSON.stringify(merged);
+      if (stored !== serialized) {
+        localStorage.setItem(STORAGE_KEY_ACCOUNTS, serialized);
         window.dispatchEvent(new Event("streamhub_accounts_updated"));
       }
-      return sanitizedCloud;
+
+      return merged;
     } else if (local && local.length > 0) {
       // Subir a la nube SOLO si no son las 2 cuentas dummy
       const isDummyOnly = local.length <= 2 && local.every((a: any) => a.id === "acc-1" || a.id === "acc-2");
@@ -384,13 +523,345 @@ export function saveStoredAccounts(accounts: StoredStreamingAccount[]) {
   }
 }
 
+export async function saveStoredAccountsAsync(accounts: StoredStreamingAccount[]): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const cleanAccounts = accounts.map(a => ({
+    ...a,
+    email: cleanAccountEmail(a.email)
+  }));
+  localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(cleanAccounts));
+  window.dispatchEvent(new Event("streamhub_accounts_updated"));
+  try {
+    return await saveAccountsToFirestore(cleanAccounts);
+  } catch (err) {
+    console.warn("[CLOUD] Error guardando cuentas en Firestore:", err);
+    return false;
+  }
+}
+
+export function deleteStoredAccount(accountId: string): boolean {
+  if (!accountId) return false;
+  recordDeletedAccountId(accountId);
+  const current = getStoredAccounts();
+  const filtered = current.filter(a => a.id !== accountId);
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(filtered));
+    window.dispatchEvent(new Event("streamhub_accounts_updated"));
+  }
+  deleteAccountFromFirestore(accountId).catch(err => {
+    console.warn("[CLOUD] Error eliminando cuenta de Firestore:", err);
+  });
+  return true;
+}
+
 export function deleteImportBatch(batchId: string): number {
   const accounts = getStoredAccounts();
   const toKeep = accounts.filter(a => a.importBatchId !== batchId);
-  const deletedCount = accounts.length - toKeep.length;
+  const toDelete = accounts.filter(a => a.importBatchId === batchId);
+  toDelete.forEach(a => recordDeletedAccountId(a.id));
+  const deletedCount = toDelete.length;
   saveStoredAccounts(toKeep);
   deleteAccountsBatchFromFirestore(batchId).catch(console.warn);
   return deletedCount;
+}
+
+export { saveSingleAccountToFirestore, deleteAccountFromFirestore } from "./firebase/firestore-service";
+
+/**
+ * Construye una copia limpia de un ScreenSlot omitiendo propiedades undefined.
+ */
+export function cleanScreenSlot(slot: ScreenSlot): ScreenSlot {
+  const cleaned: ScreenSlot = {
+    screenNumber: Number(slot.screenNumber) || 1,
+    status: slot.status || "available"
+  };
+  if (slot.sellerId) cleaned.sellerId = slot.sellerId;
+  if (slot.sellerName) cleaned.sellerName = slot.sellerName;
+  if (slot.customerName) cleaned.customerName = slot.customerName;
+  if (slot.soldBy) cleaned.soldBy = slot.soldBy;
+  if (slot.assignedAt) cleaned.assignedAt = slot.assignedAt;
+  return cleaned;
+}
+
+type AccountScreenInput = Partial<
+  Pick<
+    StoredStreamingAccount,
+    "maxProfiles" | "occupiedProfiles" | "sellerId" | "sellerName" | "customerName" | "assignmentType" | "screens"
+  >
+> & {
+  seller?: string;
+  profilesOccupied?: number;
+  status?: string;
+};
+
+/**
+ * Normaliza la lista de pantallas (1..maxProfiles) para una cuenta,
+ * garantizando compatibilidad total con cuentas heredadas sin array `screens`.
+ */
+export function normalizeAccountScreens(
+  account: AccountScreenInput
+): ScreenSlot[] {
+  const max = Math.max(1, Number(account.maxProfiles) || 5);
+
+  if (Array.isArray(account.screens) && account.screens.length > 0) {
+    const result: ScreenSlot[] = [];
+    for (let num = 1; num <= max; num++) {
+      const existing = account.screens.find((s) => Number(s.screenNumber) === num);
+      if (existing) {
+        result.push(cleanScreenSlot({ ...existing, screenNumber: num }));
+      } else {
+        result.push({ screenNumber: num, status: "available" });
+      }
+    }
+    return result;
+  }
+
+  const rawSellerName =
+    account.sellerName ||
+    (account.seller && !account.seller.includes("Sin Asignar") ? account.seller : undefined);
+
+  // Legado: si tenía sellerId asignado sin array screens, se trata como cuenta completa asignada al vendedor
+  if (account.sellerId && account.assignmentType !== "screens") {
+    return Array.from({ length: max }, (_, idx) =>
+      cleanScreenSlot({
+        screenNumber: idx + 1,
+        status: "assigned",
+        sellerId: account.sellerId,
+        sellerName: rawSellerName || account.sellerId,
+        soldBy: "seller"
+      })
+    );
+  }
+
+  // Legado sin sellerId: si tenía perfiles ocupados o cliente directo, marcarlos como vendidos por el owner
+  const rawOccupied = account.occupiedProfiles ?? account.profilesOccupied;
+  const hasRealCustomer = Boolean(
+    account.customerName &&
+    account.customerName.trim() &&
+    !account.customerName.toLowerCase().includes("sin asignar")
+  );
+  // Si la cuenta está disponible en stock y no tiene cliente real asignado, todas sus pantallas están libres
+  const isAvailableStock = (account.status === "available" || !account.status) && !hasRealCustomer && !account.sellerId;
+  const occupiedCount = isAvailableStock
+    ? 0
+    : Math.min(max, Math.max(0, Number(rawOccupied) || (hasRealCustomer ? 1 : 0)));
+
+  return Array.from({ length: max }, (_, idx) => {
+    const num = idx + 1;
+    if (num <= occupiedCount) {
+      return cleanScreenSlot({
+        screenNumber: num,
+        status: "sold",
+        soldBy: "owner",
+        customerName: account.customerName || undefined
+      });
+    }
+    return { screenNumber: num, status: "available" };
+  });
+}
+
+/**
+ * Calcula estadísticas de ocupación y disponibilidad por pantallas.
+ */
+export function getAccountScreenStats(
+  account: AccountScreenInput
+) {
+  const screens = normalizeAccountScreens(account);
+  const availableScreens = screens.filter((s) => s.status === "available");
+  const occupiedScreens = screens.filter((s) => s.status !== "available");
+  const assignedScreens = screens.filter((s) => s.status === "assigned");
+  const soldByOwnerScreens = screens.filter((s) => s.status === "sold");
+
+  const distinctSellerMap = new Map<string, { sellerId?: string; sellerName: string; screenNumbers: number[] }>();
+  assignedScreens.forEach((s) => {
+    const key = (s.sellerId || s.sellerName || "").toLowerCase().trim();
+    if (!key) return;
+    const prev = distinctSellerMap.get(key);
+    if (prev) {
+      prev.screenNumbers.push(s.screenNumber);
+    } else {
+      distinctSellerMap.set(key, {
+        sellerId: s.sellerId,
+        sellerName: s.sellerName || s.sellerId || "Vendedor",
+        screenNumbers: [s.screenNumber]
+      });
+    }
+  });
+
+  const distinctSellers = Array.from(distinctSellerMap.values());
+  const isFullSellerAccount =
+    screens.length > 0 && assignedScreens.length === screens.length && distinctSellers.length === 1;
+
+  return {
+    screens,
+    total: screens.length,
+    availableScreens,
+    occupiedScreens,
+    assignedScreens,
+    soldByOwnerScreens,
+    occupiedCount: occupiedScreens.length,
+    availableCount: availableScreens.length,
+    distinctSellers,
+    isFullSellerAccount,
+    isFull: availableScreens.length === 0,
+    isEmpty: occupiedScreens.length === 0,
+    isPartial: occupiedScreens.length > 0 && availableScreens.length > 0
+  };
+}
+
+/**
+ * Compara si una referencia de vendedor/cliente coincide con un usuario dado.
+ */
+export function matchesSellerIdentity(
+  ref: { sellerId?: string; sellerName?: string; customerName?: string },
+  user: { id?: string; name?: string; email?: string }
+): boolean {
+  const uId = (user.id || "").toLowerCase().trim();
+  const uEmail = (user.email || "").toLowerCase().trim();
+  const uName = (user.name || "").toLowerCase().trim();
+
+  const rId = (ref.sellerId || "").toLowerCase().trim();
+  const rName = (ref.sellerName || "").toLowerCase().trim();
+  const rCust = (ref.customerName || "").toLowerCase().trim();
+
+  if (rId && ((uId && rId === uId) || (uEmail && rId === uEmail))) {
+    return true;
+  }
+  if (rName && !rName.includes("sin asignar")) {
+    if (
+      (uName && (rName === uName || uName.includes(rName) || rName.includes(uName))) ||
+      (uEmail && rName === uEmail)
+    ) {
+      return true;
+    }
+  }
+  if (rCust && !rCust.includes("sin asignar")) {
+    if ((uName && rCust === uName) || (uEmail && rCust === uEmail)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Devuelve las pantallas específicas asignadas a un revendedor dentro de una cuenta.
+ */
+export function getSellerAssignedScreens(
+  account: AccountScreenInput,
+  user: { id?: string; name?: string; email?: string }
+): ScreenSlot[] {
+  const screens = normalizeAccountScreens(account);
+  return screens.filter(
+    (s) =>
+      s.status === "assigned" &&
+      matchesSellerIdentity({ sellerId: s.sellerId, sellerName: s.sellerName }, user)
+  );
+}
+
+/**
+ * Determina si un revendedor tiene acceso a una cuenta (ya sea completa o al menos 1 pantalla).
+ */
+export function isAccountAssignedToSeller(
+  account: AccountScreenInput,
+  user: { id?: string; name?: string; email?: string }
+): boolean {
+  if (getSellerAssignedScreens(account, user).length > 0) {
+    return true;
+  }
+  if (!account.screens && account.assignmentType !== "screens") {
+    return matchesSellerIdentity(
+      {
+        sellerId: account.sellerId,
+        sellerName: account.sellerName || account.seller,
+        customerName: account.customerName
+      },
+      user
+    );
+  }
+  return false;
+}
+
+/**
+ * Sincroniza los campos resumen de la cuenta a partir del estado actualizado de `screens`.
+ */
+export function syncAccountSummaryFromScreens(
+  account: { maxProfiles: number; customerName?: string },
+  rawScreens: ScreenSlot[]
+): {
+  screens: ScreenSlot[];
+  occupiedProfiles: number;
+  sellerId: string | undefined;
+  sellerName: string;
+  customerName: string | undefined;
+  assignmentType: "full" | "screens" | undefined;
+  status: "available" | "assigned";
+} {
+  const max = Math.max(1, Number(account.maxProfiles) || 5);
+  const screens: ScreenSlot[] = [];
+  for (let i = 1; i <= max; i++) {
+    const found = rawScreens.find((s) => Number(s.screenNumber) === i);
+    screens.push(cleanScreenSlot(found ? { ...found, screenNumber: i } : { screenNumber: i, status: "available" }));
+  }
+
+  const stats = getAccountScreenStats({ maxProfiles: max, occupiedProfiles: 0, screens });
+
+  if (stats.occupiedCount === 0) {
+    return {
+      screens,
+      occupiedProfiles: 0,
+      sellerId: undefined,
+      sellerName: "Sin Asignar (En Stock)",
+      customerName: undefined,
+      assignmentType: undefined,
+      status: "available"
+    };
+  }
+
+  if (stats.isFullSellerAccount) {
+    const onlySeller = stats.distinctSellers[0];
+    return {
+      screens,
+      occupiedProfiles: max,
+      sellerId: onlySeller.sellerId,
+      sellerName: onlySeller.sellerName,
+      customerName: onlySeller.sellerName,
+      assignmentType: "full",
+      status: "assigned"
+    };
+  }
+
+  // Asignación parcial o mixta por pantallas
+  let summarySellerName = "Asignación por pantallas";
+  let primarySellerId: string | undefined = undefined;
+
+  if (stats.distinctSellers.length === 1 && stats.soldByOwnerScreens.length === 0) {
+    const s = stats.distinctSellers[0];
+    primarySellerId = s.sellerId;
+    summarySellerName = `${s.sellerName} (${s.screenNumbers.length}/${max} pant.)`;
+  } else if (stats.distinctSellers.length > 0) {
+    primarySellerId = stats.distinctSellers[0].sellerId;
+    const parts: string[] = [];
+    parts.push(stats.distinctSellers.map((s) => s.sellerName).join(", "));
+    if (stats.soldByOwnerScreens.length > 0) {
+      parts.push(`Owner (${stats.soldByOwnerScreens.length})`);
+    }
+    summarySellerName = parts.join(" • ");
+  } else if (stats.soldByOwnerScreens.length > 0) {
+    const namedCustomer = stats.soldByOwnerScreens.find((s) => s.customerName)?.customerName;
+    summarySellerName = namedCustomer
+      ? `${namedCustomer} (${stats.soldByOwnerScreens.length}/${max} pant.)`
+      : `Owner (${stats.soldByOwnerScreens.length}/${max} pant.)`;
+  }
+
+  return {
+    screens,
+    occupiedProfiles: stats.occupiedCount,
+    sellerId: primarySellerId,
+    sellerName: summarySellerName,
+    customerName: stats.distinctSellers.length === 0 ? account.customerName : (stats.distinctSellers[0]?.sellerName || account.customerName),
+    assignmentType: "screens",
+    status: "assigned"
+  };
 }
 
 export const DEFAULT_SALES: SaleRecord[] = [

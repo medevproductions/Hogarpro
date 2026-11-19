@@ -38,7 +38,8 @@ import {
   Menu,
   Users,
   Search,
-  Plus
+  Plus,
+  Monitor
 } from "lucide-react";
 import { 
   getCurrentUser, 
@@ -50,6 +51,9 @@ import {
   getSessionToken,
   syncAccountsFromCloud,
   syncUsersFromCloud,
+  isAccountAssignedToSeller,
+  getSellerAssignedScreens,
+  getAccountScreenStats,
   StoredStreamingAccount,
   SystemUser
 } from "@/lib/account-manager";
@@ -60,7 +64,7 @@ import CodigoHelpGuide from "@/components/soporte/CodigoHelpGuide";
 
 export default function SellerLiveCodesPage() {
   const [currentUser, setCurrentUserState] = useState<SystemUser | null>(null);
-  const [assignedAccounts, setAssignedAccounts] = useState<Array<{ id: string; service: string; email: string; profiles: string; country: string }>>([]);
+  const [assignedAccounts, setAssignedAccounts] = useState<Array<{ id: string; service: string; email: string; profiles: string; country: string; assignmentLabel?: string }>>([]);
   const [rawSellerAccounts, setRawSellerAccounts] = useState<StoredStreamingAccount[]>([]);
 
   // Estados de Revendedores para simulación de vistas (Owner)
@@ -277,6 +281,8 @@ export default function SellerLiveCodesPage() {
 
     let validAccs: StoredStreamingAccount[] = [];
 
+    let targetIdentity: { id?: string; name?: string; email?: string } | null = null;
+
     if (isOwner) {
       if (effectiveSimId === "all") {
         validAccs = allAccounts;
@@ -290,22 +296,8 @@ export default function SellerLiveCodesPage() {
         if (foundSeller) {
           setProfileName(foundSeller.name);
           setProfilePhone(foundSeller.phone || "Sin teléfono");
-
-          const sId = (foundSeller.id || "").toLowerCase().trim();
-          const sName = (foundSeller.name || "").toLowerCase().trim();
-          const sEmail = (foundSeller.email || "").toLowerCase().trim();
-
-          validAccs = allAccounts.filter(a => {
-            const accSellerId = (a.sellerId || "").toLowerCase().trim();
-            const accSellerName = (a.sellerName || (a as any).seller || "").toLowerCase().trim();
-            const accCustomer = (a.customerName || "").toLowerCase().trim();
-
-            return (
-              (accSellerId && (accSellerId === sId || accSellerId === sEmail)) ||
-              (accSellerName && (accSellerName === sName || accSellerName === sEmail || sName.includes(accSellerName) || accSellerName.includes(sName))) ||
-              (accCustomer && (accCustomer === sName || accCustomer === sEmail))
-            );
-          });
+          targetIdentity = foundSeller;
+          validAccs = allAccounts.filter(a => isAccountAssignedToSeller(a, foundSeller));
         } else {
           validAccs = allAccounts;
           setProfileName(user.name || "Administrador");
@@ -315,22 +307,8 @@ export default function SellerLiveCodesPage() {
     } else {
       setProfileName(user.name || "");
       setProfilePhone(user.phone || "");
-
-      const uName = (user.name || "").toLowerCase().trim();
-      const uEmail = (user.email || "").toLowerCase().trim();
-      const uId = (user.id || "").toLowerCase().trim();
-
-      validAccs = allAccounts.filter(a => {
-        const sId = (a.sellerId || "").toLowerCase().trim();
-        const sName = (a.sellerName || (a as any).seller || "").toLowerCase().trim();
-        const sCustomer = (a.customerName || "").toLowerCase().trim();
-
-        return (
-          (sId && (sId === uId || sId === uEmail)) ||
-          (sName && (sName === uName || sName === uEmail || uName.includes(sName) || sName.includes(uName))) ||
-          (sCustomer && (sCustomer === uName || sCustomer === uEmail))
-        );
-      });
+      targetIdentity = user;
+      validAccs = allAccounts.filter(a => isAccountAssignedToSeller(a, user));
     }
 
     // Ordenar primero las cuentas que están por vencer
@@ -342,13 +320,27 @@ export default function SellerLiveCodesPage() {
       return validA - validB;
     });
 
-    const formatted = validAccs.map((a) => ({
-      id: a.id,
-      service: a.platform || "Netflix",
-      email: a.email || "sin_correo@hogarpro.com",
-      profiles: `${a.occupiedProfiles || 0}/${a.maxProfiles || 5}`,
-      country: a.country || "Global"
-    }));
+    const formatted = validAccs.map((a) => {
+      const stats = getAccountScreenStats(a);
+      const sellerScreens = targetIdentity ? getSellerAssignedScreens(a, targetIdentity) : [];
+      const isPerScreen = Boolean(targetIdentity && !stats.isFullSellerAccount && sellerScreens.length > 0);
+      const assignmentLabel = isPerScreen
+        ? (sellerScreens.length === 1
+            ? `Pantalla #${sellerScreens[0].screenNumber}`
+            : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`)
+        : (stats.isFullSellerAccount || a.sellerId)
+          ? "Cuenta Completa"
+          : undefined;
+
+      return {
+        id: a.id,
+        service: a.platform || "Netflix",
+        email: a.email || "sin_correo@hogarpro.com",
+        profiles: `${stats.occupiedCount}/${stats.total}`,
+        country: a.country || "Global",
+        assignmentLabel
+      };
+    });
 
     setAssignedAccounts(formatted);
     setRawSellerAccounts(validAccs);
@@ -768,9 +760,7 @@ export default function SellerLiveCodesPage() {
                       🌟 Todas las Cuentas ({getStoredAccounts().length})
                     </option>
                     {availableSellers.filter(s => s.role !== "owner").map((s) => {
-                      const count = getStoredAccounts().filter(a => 
-                        a.sellerId === s.id || a.sellerId === s.email || a.sellerName === s.name || a.customerName === s.name
-                      ).length;
+                      const count = getStoredAccounts().filter(a => isAccountAssignedToSeller(a, s)).length;
                       return (
                         <option key={s.id} value={s.id} className="bg-[#0E121B] text-slate-200">
                           👤 {s.name} ({count} {count === 1 ? "cuenta" : "cuentas"})
@@ -1257,7 +1247,31 @@ export default function SellerLiveCodesPage() {
                                 </div>
 
                                 <div className="text-[11px] text-zinc-400 flex items-center justify-between mt-2 pt-2 border-t border-[#262626]">
-                                  <span>Perfiles: <strong className="text-zinc-200 font-mono">{acc.occupiedProfiles || 0}/{acc.maxProfiles || 5}</strong></span>
+                                  {(() => {
+                                    const viewSeller =
+                                      currentUser?.role === "owner" && simulatedSellerId !== "all"
+                                        ? availableSellers.find(s => s.id === simulatedSellerId) || null
+                                        : currentUser?.role !== "owner"
+                                          ? currentUser
+                                          : null;
+                                    const calStats = getAccountScreenStats(acc);
+                                    const calScreens = viewSeller ? getSellerAssignedScreens(acc, viewSeller) : [];
+                                    const isPerScreen = Boolean(viewSeller && !calStats.isFullSellerAccount && calScreens.length > 0);
+                                    return isPerScreen ? (
+                                      <span>
+                                        Asignado:{" "}
+                                        <strong className="text-indigo-300 font-mono">
+                                          {calScreens.length === 1
+                                            ? `Pantalla #${calScreens[0].screenNumber}`
+                                            : `Pantallas ${calScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                        </strong>
+                                      </span>
+                                    ) : (
+                                      <span>
+                                        Perfiles: <strong className="text-zinc-200 font-mono">{calStats.occupiedCount}/{calStats.total}</strong>
+                                      </span>
+                                    );
+                                  })()}
                                   <span>Vence: <strong className="text-amber-400 font-mono">{acc.expirationDate}</strong></span>
                                 </div>
                               </div>
@@ -1372,13 +1386,27 @@ export default function SellerLiveCodesPage() {
                               className="p-3.5 rounded-xl border border-slate-800 bg-[#0E131E] hover:border-slate-700 hover:bg-[#131926] text-slate-400 transition-all flex flex-col justify-between"
                             >
                               <div>
-                                <div className="flex items-center justify-between mb-1.5">
+                                <div className="flex items-center justify-between gap-1.5 mb-1.5">
                                   <span className="text-xs font-semibold truncate max-w-[120px] text-slate-300">
                                     {acc.service}
                                   </span>
-                                  <span className="text-[10px] text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded font-mono">
-                                    {acc.profiles}
-                                  </span>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {acc.assignmentLabel && (
+                                      <span
+                                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-1 ${
+                                          acc.assignmentLabel.startsWith("Pantalla")
+                                            ? "bg-indigo-950/80 text-indigo-300 border border-indigo-500/40"
+                                            : "bg-emerald-950/60 text-emerald-300 border border-emerald-500/30"
+                                        }`}
+                                      >
+                                        {acc.assignmentLabel.startsWith("Pantalla") && <Monitor className="w-2.5 h-2.5" />}
+                                        <span>{acc.assignmentLabel}</span>
+                                      </span>
+                                    )}
+                                    <span className="text-[10px] text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded font-mono">
+                                      {acc.profiles}
+                                    </span>
+                                  </div>
                                 </div>
                                 <div className="font-mono text-xs text-slate-200 truncate mb-2">{cleanAccEmail}</div>
                               </div>

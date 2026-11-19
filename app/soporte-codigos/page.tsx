@@ -38,7 +38,10 @@ import {
   SystemUser, 
   StoredStreamingAccount,
   syncAccountsFromCloud,
-  syncUsersFromCloud
+  syncUsersFromCloud,
+  isAccountAssignedToSeller,
+  getSellerAssignedScreens,
+  getAccountScreenStats
 } from "@/lib/account-manager";
 import { cleanAccountEmail } from "@/lib/security";
 import { authenticateWithFirebase } from "@/lib/firebase/auth-service";
@@ -199,16 +202,8 @@ export default function SoporteCodigosPage() {
     if (currentUser.role === "owner" || (currentUser.role as string) === "admin") {
       return mapped;
     }
-    const uName = (currentUser.name || "").toLowerCase().trim();
-    const uEmail = (currentUser.email || "").toLowerCase().trim();
-    const uId = (currentUser.id || "").toLowerCase().trim();
 
-    return mapped.filter((a) => {
-      const sId = (a.sellerId || "").toLowerCase().trim();
-      const sName = (a.sellerName || (a as any).seller || "").toLowerCase().trim();
-      return (sId && (sId === uId || sId === uEmail)) || 
-             (sName && (sName === uName || sName === uEmail || uName.includes(sName) || sName.includes(uName)));
-    });
+    return mapped.filter((a) => isAccountAssignedToSeller(a, currentUser));
   }, [currentUser]);
 
   // Manejador de Login Directo en la Página
@@ -794,16 +789,35 @@ export default function SoporteCodigosPage() {
                                   <div className="text-xs font-mono font-medium text-slate-200 group-hover:text-blue-300 transition truncate">
                                     {clean}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
+                                  <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5 flex-wrap">
                                     <span>{acc.platform || (acc as any).service || "Netflix"}</span>
                                     <span>•</span>
                                     <span>{acc.country || "Global"}</span>
-                                    {acc.occupiedProfiles !== undefined && (
-                                      <>
-                                        <span>•</span>
-                                        <span>Perfiles: {acc.occupiedProfiles}/{acc.maxProfiles || 5}</span>
-                                      </>
-                                    )}
+                                    {(() => {
+                                      const accStats = getAccountScreenStats(acc);
+                                      const sellerScreens =
+                                        currentUser && currentUser.role !== "owner" && (currentUser.role as string) !== "admin"
+                                          ? getSellerAssignedScreens(acc, currentUser)
+                                          : [];
+                                      const isPerScreen = sellerScreens.length > 0 && !accStats.isFullSellerAccount;
+                                      return (
+                                        <>
+                                          <span>•</span>
+                                          <span>Perfiles: {accStats.occupiedCount}/{accStats.total}</span>
+                                          {isPerScreen ? (
+                                            <span className="px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 font-semibold">
+                                              {sellerScreens.length === 1
+                                                ? `Pantalla #${sellerScreens[0].screenNumber}`
+                                                : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                            </span>
+                                          ) : accStats.isFullSellerAccount ? (
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                              Cuenta Completa
+                                            </span>
+                                          ) : null}
+                                        </>
+                                      );
+                                    })()}
                                   </div>
                                 </div>
 

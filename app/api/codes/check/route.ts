@@ -121,24 +121,39 @@ export async function GET(req: NextRequest) {
   const isLink = actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password";
 
   // 2. CHEQUEO INSTANTÁNEO EN MEMORIA DE SERVIDOR
-  // Para enlaces: 24 horas. Para códigos numéricos: 60 minutos
-  const MAX_CODE_AGE_MS = (isLink || isAuto) ? (24 * 60 * 60 * 1000) : (60 * 60 * 1000);
+  // Para enlaces: hasta 24 horas. Para códigos numéricos de Netflix: estrictamente 15 minutos (OTP)
+  const MAX_CODE_AGE_MS = isLink ? (24 * 60 * 60 * 1000) : (15 * 60 * 1000);
   const now = Date.now();
   const cacheKey = `${cleanEmail}:${actionType}`;
   const cached = isAuto
-    ? (memoryStore.get(cleanEmail) || memoryStore.get(`${cleanEmail}:actualizar_hogar`) || memoryStore.get(`${cleanEmail}:acceso_temporal`) || memoryStore.get(`${cleanEmail}:verification_code`) || memoryStore.get(`${cleanEmail}:login_code`))
-    : (memoryStore.get(cacheKey) || memoryStore.get(`${cleanEmail}:${rawActionType}`) || memoryStore.get(cleanEmail));
+    ? (memoryStore.get(`${cleanEmail}:actualizar_hogar`) || 
+       memoryStore.get(`${cleanEmail}:acceso_temporal`) || 
+       memoryStore.get(`${cleanEmail}:verification_code`) || 
+       memoryStore.get(`${cleanEmail}:login_code`) || 
+       memoryStore.get(`${cleanEmail}:reset_password`) ||
+       memoryStore.get(cleanEmail))
+    : (memoryStore.get(cacheKey) || memoryStore.get(`${cleanEmail}:${rawActionType}`));
 
   if (cached) {
     const isMatchingAction = isAuto || !cached.actionType || 
       cached.actionType === actionType || 
       normalizeActionType(cached.actionType) === actionType;
     const isFresh = (now - cached.timestamp) <= MAX_CODE_AGE_MS;
+    const codeIsUrl = cached.code.startsWith("http://") || cached.code.startsWith("https://");
 
-    if (isMatchingAction && isFresh) {
-      const codeIsUrl = cached.code.startsWith("http://") || cached.code.startsWith("https://");
-      
-      // Si la acción requería link o es auto y tenemos URL, sanitizarla
+    // Validar integridad del código en caché según la acción requerida
+    let isCacheContentValid = false;
+    if (isLink && codeIsUrl && !cached.code.includes("URL_LOGO") && !cached.code.includes("/browse?")) {
+      isCacheContentValid = true;
+    } else if (actionType === "login_code" && !codeIsUrl && /^\d{4}$/.test(cached.code)) {
+      isCacheContentValid = true;
+    } else if (actionType === "verification_code" && !codeIsUrl && /^\d{6}$/.test(cached.code)) {
+      isCacheContentValid = true;
+    } else if (isAuto && (!codeIsUrl ? (/^\d{4}$/.test(cached.code) || /^\d{6}$/.test(cached.code)) : (!cached.code.includes("URL_LOGO") && !cached.code.includes("/browse?")))) {
+      isCacheContentValid = true;
+    }
+
+    if (isMatchingAction && isFresh && isCacheContentValid) {
       if ((isLink || isAuto) && codeIsUrl) {
         const safeLink = sanitizeStreamingLink(cached.code);
         if (safeLink) {
@@ -153,7 +168,6 @@ export async function GET(req: NextRequest) {
           }, { headers: corsHeaders });
         }
       } else if (!isLink && !codeIsUrl) {
-        // Código numérico
         const resolvedAction = cached.actionType || (cached.code.length === 4 ? "login_code" : "verification_code");
         return NextResponse.json({
           success: true,
@@ -164,7 +178,7 @@ export async function GET(req: NextRequest) {
           source: "instant_cache"
         }, { headers: corsHeaders });
       }
-    } else if (!isFresh) {
+    } else if (!isFresh || !isCacheContentValid) {
       memoryStore.delete(cacheKey);
       memoryStore.delete(`${cleanEmail}:${rawActionType}`);
       memoryStore.delete(cleanEmail);
@@ -190,36 +204,77 @@ export async function GET(req: NextRequest) {
 
     if (gasRes.ok) {
       const gasData = await gasRes.json();
-      if (gasData && gasData.success && gasData.code) {
+      
+      // BLINDAJE DE SEGURIDAD 1: Rechazar notas de fallback (correos de otros clientes asignados por error)
+      const note = String(gasData?.note || "").toLowerCase();
+      const isUnverifiedFallback = 
+        note.includes("correo más reciente") || 
+        note.includes("reciente disponible") || 
+        note.includes("fallback");
+
+      // BLINDAJE DE SEGURIDAD 2: Verificar coincidencia con el destinatario consultado
+      const returnedEmail = cleanAccountEmail(gasData?.email || "");
+      const baseClean = cleanEmail.includes("+") 
+        ? (cleanEmail.split("+")[0] + "@" + cleanEmail.split("@")[1]) 
+        : cleanEmail;
+      const isEmailMatch = !returnedEmail || 
+        returnedEmail === cleanEmail || 
+        (cleanEmail.includes("+") && returnedEmail === baseClean);
+
+      if (gasData && gasData.success && gasData.code && !isUnverifiedFallback && isEmailMatch) {
         let finalCode = String(gasData.code).trim();
         const codeIsUrl = finalCode.startsWith("http://") || finalCode.startsWith("https://");
+
+        let isValidForAction = false;
+
         if (codeIsUrl) {
           const verifiedLink = sanitizeStreamingLink(finalCode);
-          if (verifiedLink) {
+          if (verifiedLink && !verifiedLink.includes("URL_LOGO") && !verifiedLink.includes("/browse?")) {
             finalCode = verifiedLink;
+            if (actionType === "actualizar_hogar") {
+              isValidForAction = finalCode.includes("update-household") || finalCode.includes("email/click") || finalCode.includes("nmtr");
+            } else if (actionType === "acceso_temporal") {
+              isValidForAction = finalCode.includes("travel") || finalCode.includes("verify") || finalCode.includes("email/click") || finalCode.includes("nmtr");
+            } else if (actionType === "reset_password") {
+              isValidForAction = finalCode.includes("password") || finalCode.includes("email/click") || finalCode.includes("nmtr");
+            } else if (isAuto) {
+              isValidForAction = true;
+            }
+          }
+        } else {
+          // Código numérico
+          if (actionType === "login_code") {
+            isValidForAction = /^\d{4}$/.test(finalCode);
+          } else if (actionType === "verification_code") {
+            isValidForAction = /^\d{6}$/.test(finalCode);
+          } else if (isAuto) {
+            isValidForAction = /^\d{4}$/.test(finalCode) || /^\d{6}$/.test(finalCode);
           }
         }
 
-        const resolvedAction = gasData.actionType || (codeIsUrl ? (finalCode.includes("household") ? "actualizar_hogar" : finalCode.includes("travel") ? "acceso_temporal" : "reset_password") : (finalCode.length === 4 ? "login_code" : "verification_code"));
+        if (isValidForAction) {
+          const resolvedAction = gasData.actionType || (codeIsUrl 
+            ? (finalCode.includes("household") ? "actualizar_hogar" : finalCode.includes("travel") ? "acceso_temporal" : "reset_password") 
+            : (finalCode.length === 4 ? "login_code" : "verification_code"));
 
-        const freshEntry = {
-          code: finalCode,
-          timestamp: Date.now(),
-          actionType: resolvedAction,
-          service: service || undefined
-        };
-        memoryStore.set(`${cleanEmail}:${resolvedAction}`, freshEntry);
-        memoryStore.set(cleanEmail, freshEntry);
+          const freshEntry = {
+            code: finalCode,
+            timestamp: Date.now(),
+            actionType: resolvedAction,
+            service: service || undefined
+          };
+          memoryStore.set(`${cleanEmail}:${resolvedAction}`, freshEntry);
 
-        return NextResponse.json({
-          success: true,
-          code: finalCode,
-          status: "completado",
-          actionType: resolvedAction,
-          timestamp: new Date().toISOString(),
-          source: "gas_direct"
-        }, { headers: corsHeaders });
-      } else if (gasData && gasData.message) {
+          return NextResponse.json({
+            success: true,
+            code: finalCode,
+            status: "completado",
+            actionType: resolvedAction,
+            timestamp: new Date().toISOString(),
+            source: "gas_direct"
+          }, { headers: corsHeaders });
+        }
+      } else if (gasData && gasData.message && !isUnverifiedFallback) {
         gasErrorMessage = gasData.message;
       }
     }
@@ -238,24 +293,33 @@ export async function GET(req: NextRequest) {
 
       if (isLink && codeIsUrl) {
         const verified = sanitizeStreamingLink(codeValue);
-        if (verified) codeValue = verified;
-        return NextResponse.json({
-          success: true,
-          code: codeValue,
-          status: firestoreCode.status,
-          actionType: firestoreCode.action_type || actionType,
-          timestamp: firestoreCode.created_at,
-          source: "firestore"
-        }, { headers: corsHeaders });
+        if (verified && !verified.includes("URL_LOGO") && !verified.includes("/browse?")) {
+          return NextResponse.json({
+            success: true,
+            code: verified,
+            status: firestoreCode.status,
+            actionType: firestoreCode.action_type || actionType,
+            timestamp: firestoreCode.created_at,
+            source: "firestore"
+          }, { headers: corsHeaders });
+        }
       } else if (!isLink && !codeIsUrl) {
-        return NextResponse.json({
-          success: true,
-          code: codeValue,
-          status: firestoreCode.status,
-          actionType: firestoreCode.action_type || actionType,
-          timestamp: firestoreCode.created_at,
-          source: "firestore"
-        }, { headers: corsHeaders });
+        const isValidNum = actionType === "login_code" 
+          ? /^\d{4}$/.test(codeValue)
+          : actionType === "verification_code"
+            ? /^\d{6}$/.test(codeValue)
+            : (/^\d{4}$/.test(codeValue) || /^\d{6}$/.test(codeValue));
+
+        if (isValidNum) {
+          return NextResponse.json({
+            success: true,
+            code: codeValue,
+            status: firestoreCode.status,
+            actionType: firestoreCode.action_type || actionType,
+            timestamp: firestoreCode.created_at,
+            source: "firestore"
+          }, { headers: corsHeaders });
+        }
       }
     }
   } catch (fsErr) {

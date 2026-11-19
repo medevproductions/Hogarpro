@@ -195,7 +195,11 @@ export function extractNetflixLinkOrCode(text: string, rawActionType?: string): 
   // =========================================================================
   function cleanUrl(url?: string): string | null {
     if (!url) return null;
-    return url.replace(/&amp;/g, "&").replace(/[).,;'"<>]+$/, "").trim();
+    const cleanedUrl = url.replace(/&amp;/g, "&").replace(/[).,;'"<>]+$/, "").trim();
+    if (cleanedUrl.includes("URL_LOGO") || cleanedUrl.includes("lkid=URL_LOGO") || cleanedUrl.includes("/browse?")) {
+      return null;
+    }
+    return cleanedUrl;
   }
 
   // 1. SOLICITAR ACTUALIZAR HOGAR NETFLIX (LINK)
@@ -206,9 +210,6 @@ export function extractNetflixLinkOrCode(text: string, rawActionType?: string): 
 
     const textMatch = cleaned.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household)[^\s"'<>]+)/i);
     if (textMatch && textMatch[1]) return cleanUrl(textMatch[1]);
-
-    const anyMatch = cleaned.match(/<a[^>]+href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyMatch && anyMatch[1] && anyMatch[1].length > 25) return cleanUrl(anyMatch[1]);
   }
 
   // 2. CÓDIGO DE ACCESO TEMPORAL (LINK)
@@ -219,9 +220,6 @@ export function extractNetflixLinkOrCode(text: string, rawActionType?: string): 
 
     const textMatch = cleaned.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)[^\s"'<>]+)/i);
     if (textMatch && textMatch[1]) return cleanUrl(textMatch[1]);
-
-    const anyMatch = cleaned.match(/<a[^>]+href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyMatch && anyMatch[1] && anyMatch[1].length > 25) return cleanUrl(anyMatch[1]);
   }
 
   // 3. REESTABLECER CONTRASEÑA (LINK)
@@ -232,9 +230,6 @@ export function extractNetflixLinkOrCode(text: string, rawActionType?: string): 
 
     const textMatch = cleaned.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:password\?|account\/password|password\/)[^\s"'<>]+)/i);
     if (textMatch && textMatch[1]) return cleanUrl(textMatch[1]);
-
-    const anyMatch = cleaned.match(/<a[^>]+href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/[^\s"'>]+)["']/i);
-    if (anyMatch && anyMatch[1] && anyMatch[1].length > 25) return cleanUrl(anyMatch[1]);
   }
 
   return null;
@@ -335,11 +330,31 @@ export async function processIncomingCode(payload: ProcessCodePayload, authHeade
     // Si es enlace, decodificar entidades HTML y limpiar puntuación final
     if (resolvedCode.startsWith("http://") || resolvedCode.startsWith("https://")) {
       resolvedCode = resolvedCode.replace(/&amp;/g, "&").replace(/[).,;'"<>]+$/, "").trim();
+      if (resolvedCode.includes("URL_LOGO") || resolvedCode.includes("lkid=URL_LOGO") || resolvedCode.includes("/browse?")) {
+        return NextResponse.json(
+          { success: false, error: "Enlace descartado por ser logotipo o navegación general de Netflix" },
+          { status: 400 }
+        );
+      }
     }
 
     if (!account_email || !resolvedCode) {
       return NextResponse.json(
         { success: false, error: "Campos requeridos: 'account_email' y 'extracted_code' (o cuerpo de correo parseable)" },
+        { status: 400 }
+      );
+    }
+
+    // Validar concordancia de formato con la acción
+    if (normalizedAction === "login_code" && !/^\d{4}$/.test(resolvedCode)) {
+      return NextResponse.json(
+        { success: false, error: "El código de inicio de sesión debe contener exactamente 4 dígitos numéricos" },
+        { status: 400 }
+      );
+    }
+    if (normalizedAction === "verification_code" && !/^\d{6}$/.test(resolvedCode)) {
+      return NextResponse.json(
+        { success: false, error: "El código de verificación debe contener exactamente 6 dígitos numéricos" },
         { status: 400 }
       );
     }
@@ -370,8 +385,9 @@ export async function processIncomingCode(payload: ProcessCodePayload, authHeade
       actionType: normalizedAction
     };
     memoryStore.set(`${cleanEmail}:${normalizedAction}`, cacheEntry);
-    memoryStore.set(`${cleanEmail}:${action_type}`, cacheEntry);
-    memoryStore.set(cleanEmail, cacheEntry);
+    if (action_type && action_type !== normalizedAction) {
+      memoryStore.set(`${cleanEmail}:${action_type}`, cacheEntry);
+    }
 
     console.log(`[EXITO TOTAL] Código/Link seguro (${normalizedAction}) guardado para ${cleanEmail}`);
 
