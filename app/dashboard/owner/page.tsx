@@ -1603,7 +1603,7 @@ export default function OwnerDashboard() {
   };
 
   // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA COMPLETA O PANTALLA INDIVIDUAL)
-  const handleSaveAssignment = () => {
+  const handleSaveAssignment = async () => {
     if (!assigningAccount) return;
     const selectedSeller = sellers.find((s) => s.id === selectedSellerToAssign);
     const currentScreens = normalizeAccountScreens(assigningAccount);
@@ -1688,7 +1688,7 @@ export default function OwnerDashboard() {
       });
       persistAccounts(updated);
       if (targetStored) {
-        saveSingleAccountToFirestore(targetStored).catch(console.warn);
+        await saveSingleAccountToFirestore(targetStored).catch(console.warn);
       }
 
       const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
@@ -1793,7 +1793,7 @@ export default function OwnerDashboard() {
       });
       persistAccounts(updated);
       if (targetStored) {
-        saveSingleAccountToFirestore(targetStored).catch(console.warn);
+        await saveSingleAccountToFirestore(targetStored).catch(console.warn);
       }
 
       if (selectedSeller) {
@@ -1834,7 +1834,7 @@ export default function OwnerDashboard() {
   };
 
   // DESASIGNACIÓN DIRECTA RÁPIDA (DEVOLVER TODA LA CUENTA A STOCK LIBRE)
-  const handleQuickUnassign = (acc: StreamingAccount) => {
+  const handleQuickUnassign = async (acc: StreamingAccount) => {
     const stats = getAccountScreenStats(acc);
     if (acc.assignmentType === "screens" || stats.soldByOwnerScreens.length > 0 || stats.distinctSellers.length > 1) {
       if (!confirm(`¿Deseas liberar todas las ${stats.occupiedCount} pantallas vendidas/asignadas de "${acc.email}" y devolver la cuenta completa a stock libre?`)) {
@@ -1888,12 +1888,12 @@ export default function OwnerDashboard() {
     });
     persistAccounts(updated);
     if (targetStored) {
-      saveSingleAccountToFirestore(targetStored).catch(console.warn);
+      await saveSingleAccountToFirestore(targetStored).catch(console.warn);
     }
   };
 
   // DESASIGNAR SOLO LAS PANTALLAS DE UN VENDEDOR ESPECÍFICO
-  const handleQuickUnassignFromSeller = (acc: StreamingAccount, sellerObj: Seller) => {
+  const handleQuickUnassignFromSeller = async (acc: StreamingAccount, sellerObj: Seller) => {
     const currentScreens = normalizeAccountScreens(acc);
     const sellerScreens = getSellerAssignedScreens(acc, sellerObj);
     if (sellerScreens.length === 0) {
@@ -1953,7 +1953,7 @@ export default function OwnerDashboard() {
     });
     persistAccounts(updated);
     if (targetStored) {
-      saveSingleAccountToFirestore(targetStored).catch(console.warn);
+      await saveSingleAccountToFirestore(targetStored).catch(console.warn);
     }
   };
 

@@ -724,19 +724,20 @@ export function matchesSellerIdentity(
   const rName = (ref.sellerName || "").toLowerCase().trim();
   const rCust = (ref.customerName || "").toLowerCase().trim();
 
-  if (rId && ((uId && rId === uId) || (uEmail && rId === uEmail))) {
+  if (rId && ((uId && rId === uId) || (uEmail && rId === uEmail) || (uName && rId === uName))) {
     return true;
   }
   if (rName && !rName.includes("sin asignar")) {
     if (
       (uName && (rName === uName || uName.includes(rName) || rName.includes(uName))) ||
-      (uEmail && rName === uEmail)
+      (uEmail && rName === uEmail) ||
+      (uId && rName === uId)
     ) {
       return true;
     }
   }
   if (rCust && !rCust.includes("sin asignar")) {
-    if ((uName && rCust === uName) || (uEmail && rCust === uEmail)) {
+    if ((uName && rCust === uName) || (uEmail && rCust === uEmail) || (uId && rCust === uId)) {
       return true;
     }
   }
@@ -768,7 +769,7 @@ export function isAccountAssignedToSeller(
   if (getSellerAssignedScreens(account, user).length > 0) {
     return true;
   }
-  if (!account.screens && account.assignmentType !== "screens") {
+  if (account.assignmentType !== "screens") {
     return matchesSellerIdentity(
       {
         sellerId: account.sellerId,

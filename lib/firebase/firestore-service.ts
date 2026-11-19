@@ -284,7 +284,7 @@ function buildFirestoreAccountPayload(acc: StoredStreamingAccount, docId: string
   cleaned.customerName = acc.customerName ?? null;
   cleaned.assignmentType = acc.assignmentType ?? null;
   cleaned.screens = Array.isArray(acc.screens) ? stripUndefinedDeep(acc.screens) : null;
-  cleaned.updated_at = new Date().toISOString();
+  cleaned.updated_at = acc.updated_at || new Date().toISOString();
   return cleaned;
 }
 
