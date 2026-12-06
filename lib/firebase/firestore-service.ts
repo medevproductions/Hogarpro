@@ -14,7 +14,7 @@ import {
   serverTimestamp 
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "./config";
-import type { StoredStreamingAccount, SystemUser, SaleRecord } from "@/lib/account-manager";
+import type { StoredStreamingAccount, SystemUser, SaleRecord, ExpenseRecord } from "@/lib/account-manager";
 
 export interface FirestoreCodeRequest {
   id?: string;
@@ -33,6 +33,7 @@ const COLLECTION_NAME = "code_requests";
 const COLLECTION_ACCOUNTS = "streaming_accounts";
 const COLLECTION_USERS = "system_users";
 const COLLECTION_SALES = "sales_records";
+const COLLECTION_EXPENSES = "expense_records";
 
 /**
  * Guarda o actualiza un código recibido en Firestore
@@ -493,10 +494,78 @@ export async function saveSaleToFirestore(sale: SaleRecord): Promise<boolean> {
   try {
     const docId = sale.id || `sale-${Date.now()}`;
     const docRef = doc(firestore, COLLECTION_SALES, docId);
-    await setDoc(docRef, { ...sale, id: docId, updated_at: new Date().toISOString() }, { merge: true });
+    const cleaned = Object.fromEntries(
+      Object.entries({ ...sale, id: docId, updated_at: new Date().toISOString() }).filter(([, v]) => v !== undefined)
+    );
+    await setDoc(docRef, cleaned, { merge: true });
     return true;
   } catch (error: any) {
     console.warn("[FIRESTORE] Advertencia guardando venta:", error?.message);
+    return false;
+  }
+}
+
+export async function deleteSaleFromFirestore(saleId: string): Promise<boolean> {
+  const firestore = db;
+  if (!firestore || !isFirebaseConfigured() || !saleId) return false;
+  try {
+    await deleteDoc(doc(firestore, COLLECTION_SALES, saleId));
+    return true;
+  } catch (error: any) {
+    console.warn("[FIRESTORE] Advertencia eliminando venta:", error?.message);
+    return false;
+  }
+}
+
+// ==========================================
+// REGISTROS DE GASTOS (expense_records)
+// ==========================================
+
+export async function getExpensesFromFirestore(): Promise<ExpenseRecord[]> {
+  const firestore = db;
+  if (!firestore || !isFirebaseConfigured()) return [];
+  try {
+    const colRef = collection(firestore, COLLECTION_EXPENSES);
+    const snap = await getDocs(colRef);
+    if (snap.empty) return [];
+    return snap.docs.map(d => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ...data
+      } as ExpenseRecord;
+    });
+  } catch (error: any) {
+    console.warn("[FIRESTORE] Advertencia consultando expense_records:", error?.message);
+    return [];
+  }
+}
+
+export async function saveExpenseToFirestore(expense: ExpenseRecord): Promise<boolean> {
+  const firestore = db;
+  if (!firestore || !isFirebaseConfigured() || !expense) return false;
+  try {
+    const docId = expense.id || `exp-${Date.now()}`;
+    const docRef = doc(firestore, COLLECTION_EXPENSES, docId);
+    const cleaned = Object.fromEntries(
+      Object.entries({ ...expense, id: docId, updated_at: new Date().toISOString() }).filter(([, v]) => v !== undefined)
+    );
+    await setDoc(docRef, cleaned, { merge: true });
+    return true;
+  } catch (error: any) {
+    console.warn("[FIRESTORE] Advertencia guardando gasto:", error?.message);
+    return false;
+  }
+}
+
+export async function deleteExpenseFromFirestore(expenseId: string): Promise<boolean> {
+  const firestore = db;
+  if (!firestore || !isFirebaseConfigured() || !expenseId) return false;
+  try {
+    await deleteDoc(doc(firestore, COLLECTION_EXPENSES, expenseId));
+    return true;
+  } catch (error: any) {
+    console.warn("[FIRESTORE] Advertencia eliminando gasto:", error?.message);
     return false;
   }
 }

@@ -326,10 +326,10 @@ export default function SellerLiveCodesPage() {
       const isPerScreen = Boolean(targetIdentity && !stats.isFullSellerAccount && sellerScreens.length > 0);
       const assignmentLabel = isPerScreen
         ? (sellerScreens.length === 1
-            ? `Pantalla #${sellerScreens[0].screenNumber}`
-            : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`)
+            ? `Perfil #${sellerScreens[0].screenNumber}`
+            : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`)
         : (stats.isFullSellerAccount || a.sellerId)
-          ? "Cuenta Completa"
+          ? "Cuenta"
           : undefined;
 
       return {
@@ -1262,8 +1262,8 @@ export default function SellerLiveCodesPage() {
                                         Asignado:{" "}
                                         <strong className="text-indigo-300 font-mono">
                                           {calScreens.length === 1
-                                            ? `Pantalla #${calScreens[0].screenNumber}`
-                                            : `Pantallas ${calScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                            ? `Perfil #${calScreens[0].screenNumber}`
+                                            : `Perfiles ${calScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
                                         </strong>
                                       </span>
                                     ) : (
@@ -1394,12 +1394,12 @@ export default function SellerLiveCodesPage() {
                                     {acc.assignmentLabel && (
                                       <span
                                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-1 ${
-                                          acc.assignmentLabel.startsWith("Pantalla")
+                                          (acc.assignmentLabel.startsWith("Perfil") || acc.assignmentLabel.startsWith("Pantalla"))
                                             ? "bg-indigo-950/80 text-indigo-300 border border-indigo-500/40"
                                             : "bg-emerald-950/60 text-emerald-300 border border-emerald-500/30"
                                         }`}
                                       >
-                                        {acc.assignmentLabel.startsWith("Pantalla") && <Monitor className="w-2.5 h-2.5" />}
+                                        {(acc.assignmentLabel.startsWith("Perfil") || acc.assignmentLabel.startsWith("Pantalla")) && <Monitor className="w-2.5 h-2.5" />}
                                         <span>{acc.assignmentLabel}</span>
                                       </span>
                                     )}

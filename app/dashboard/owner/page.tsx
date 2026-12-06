@@ -64,7 +64,9 @@ import {
   ArrowLeftRight,
   ArrowLeft,
   LogOut,
-  Monitor
+  Monitor,
+  History,
+  Archive
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import LatamPhoneInput from "@/components/LatamPhoneInput";
@@ -85,8 +87,24 @@ import {
   deleteImportBatch,
   getStoredSales,
   saveStoredSales,
+  persistNewSale,
+  deleteStoredSaleRecord,
+  syncSalesFromCloud,
   getStoredExpenses,
   saveStoredExpenses,
+  persistSingleExpense,
+  deleteStoredExpenseRecord,
+  syncExpensesFromCloud,
+  getStoredMonthlyClosures,
+  saveStoredMonthlyClosures,
+  getLastSeenFinanceMonth,
+  setLastSeenFinanceMonth,
+  getCurrentMonthKey,
+  getPreviousMonthKey,
+  extractMonthKey,
+  extractAccountTimestampIso,
+  formatMonthLabel,
+  MonthlyFinanceClosure,
   getStoredReminders,
   saveStoredReminders,
   addCalendarReminder,
@@ -132,6 +150,7 @@ export interface StreamingAccount {
   customerName?: string; // cliente o a quién se le vendió (opcional)
   importBatchId?: string; // id del lote de importación
   importedAt?: string; // fecha ISO de importación
+  createdAt?: string; // fecha ISO de creación
   assignmentType?: "full" | "screens";
   screens?: ScreenSlot[];
   updated_at?: string;
@@ -263,10 +282,10 @@ export default function OwnerDashboard() {
     name: "",
     color: "text-indigo-400 bg-indigo-950/40 border-indigo-500/30",
     defaultProfiles: 5,
-    defaultCost: 2.0,
+    defaultCost: 0,
     defaultIncome: 14.0,
     price: 3.5,
-    category: "Full HD • 1 Pantalla",
+    category: "Full HD • 1 Perfil",
     stock: 10,
     badge: "",
     features: ["Calidad HD/4K", "Perfil con PIN", "Soporte 24/7"]
@@ -301,7 +320,7 @@ export default function OwnerDashboard() {
   const [newSellerPhone, setNewSellerPhone] = useState("");
 
   // Navegación modular por secciones (HUD)
-  const [activeTab, setActiveTab] = useState<"resumen" | "ventas" | "cuentas" | "vendedores" | "calendario" | "catalogo" | "codigos" | "todo">("resumen");
+  const [activeTab, setActiveTab] = useState<"resumen" | "finanzas" | "ventas" | "cuentas" | "vendedores" | "calendario" | "catalogo" | "codigos" | "todo">("resumen");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // SELECCIÓN DE VENDEDOR PARA VER CUENTAS ASIGNADAS
@@ -349,15 +368,19 @@ export default function OwnerDashboard() {
     customerName: "",
     customerContact: "",
     paymentMethod: "efectivo",
-    costPrice: 2.0,
+    costPrice: 0,
     salePrice: 4.5,
-    profit: 2.5,
+    profit: 4.5,
     notes: "",
     isPhysicalSale: false,
     selectedScreenNumber: null
   });
-  // SUB-PESTAÑA DE FINANZAS ("ventas" | "gastos" | "grafica")
-  const [financeSubTab, setFinanceSubTab] = useState<"ventas" | "gastos" | "grafica">("ventas");
+  // FINANZAS MENSUALES (SECCIÓN + HISTORIAL MES A MES + CIERRE AUTOMÁTICO DE MES)
+  const [currentCalendarMonthKey, setCurrentCalendarMonthKey] = useState<string>(() => getCurrentMonthKey());
+  const [selectedFinanceMonth, setSelectedFinanceMonth] = useState<string>(() => getCurrentMonthKey());
+  const [monthlyClosures, setMonthlyClosures] = useState<MonthlyFinanceClosure[]>([]);
+  const [monthRolloverNotice, setMonthRolloverNotice] = useState<string | null>(null);
+  const [financeSubTab, setFinanceSubTab] = useState<"historial" | "ventas" | "gastos" | "grafica">("historial");
 
   // SECCIÓN DE GASTOS
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
@@ -408,6 +431,9 @@ export default function OwnerDashboard() {
     const rawExpenses = getStoredExpenses();
     setExpenses(rawExpenses);
 
+    // Cargar cierres mensuales guardados
+    setMonthlyClosures(getStoredMonthlyClosures());
+
     // Cargar Recordatorios del Calendario
     const rawReminders = getStoredReminders();
     setCalendarReminders(rawReminders);
@@ -437,7 +463,7 @@ export default function OwnerDashboard() {
         name: a.platform || "Servicio Streaming",
         color: "text-indigo-400 bg-indigo-950/40 border-indigo-500/30",
         defaultProfiles: 5,
-        defaultCost: 2.0,
+        defaultCost: 0,
         defaultIncome: 14.0
       };
 
@@ -472,19 +498,23 @@ export default function OwnerDashboard() {
         sellerId: summary.sellerId,
         profilesOccupied: summary.occupiedProfiles,
         maxProfiles,
-        purchaseDate: "2026-08-01",
+        purchaseDate: a.purchaseDate && a.purchaseDate !== "2026-08-01"
+          ? a.purchaseDate
+          : (extractAccountTimestampIso(a)?.split("T")[0] || ""),
         expirationDate: a.expirationDate || "2026-10-31",
         status: calculatedStatus,
-        monthlyCost: a.monthlyCost || platObj.defaultCost,
-        monthlyIncome: a.monthlyIncome || platObj.defaultIncome,
+        monthlyCost: a.monthlyCost ?? platObj.defaultCost ?? 0,
+        monthlyIncome: a.monthlyIncome ?? platObj.defaultIncome,
         notes: a.notes || "",
         country: a.country || "Global",
         isVerified: a.isVerified !== undefined ? a.isVerified : "verified",
         customerName: summary.customerName || a.customerName || "",
         importBatchId: a.importBatchId,
         importedAt: a.importedAt,
+        createdAt: a.createdAt,
         assignmentType: summary.assignmentType,
-        screens: normalizedScreens
+        screens: normalizedScreens,
+        updated_at: a.updated_at
       };
     });
     setAccounts(formattedAccounts);
@@ -507,16 +537,29 @@ export default function OwnerDashboard() {
         window.location.href = "/soporte-codigos";
         return;
       }
-      if (tabParam && ["resumen", "ventas", "cuentas", "vendedores", "calendario", "catalogo", "todo"].includes(tabParam)) {
-        setActiveTab(tabParam as any);
+      if (tabParam && ["resumen", "finanzas", "ventas", "cuentas", "vendedores", "calendario", "catalogo", "todo"].includes(tabParam)) {
+        setActiveTab(tabParam === "ventas" ? "finanzas" : (tabParam as any));
       }
     }
 
+    const activeMonthKey = getCurrentMonthKey();
+    setCurrentCalendarMonthKey(activeMonthKey);
+    const lastSeenMonth = getLastSeenFinanceMonth();
+    if (lastSeenMonth && lastSeenMonth !== activeMonthKey) {
+      setMonthRolloverNotice(
+        `¡Nuevo mes iniciado! ${formatMonthLabel(lastSeenMonth)} cerró su ciclo y ${formatMonthLabel(activeMonthKey)} abrió limpio desde $0.00. Puedes consultar meses anteriores en Finanzas.`
+      );
+      setSelectedFinanceMonth(activeMonthKey);
+    }
+    setLastSeenFinanceMonth(activeMonthKey);
+
     reloadData();
 
-    // Sincronizar inmediatamente desde Cloud Firestore para asegurar que cualquier dispositivo tenga todas las cuentas
+    // Sincronizar inmediatamente desde Cloud Firestore para asegurar que cualquier dispositivo tenga todas las cuentas y finanzas
     syncAccountsFromCloud(true).then(() => reloadData()).catch(console.warn);
     syncUsersFromCloud(true).then(() => reloadData()).catch(console.warn);
+    syncSalesFromCloud().then(() => reloadData()).catch(console.warn);
+    syncExpensesFromCloud().then(() => reloadData()).catch(console.warn);
 
     // Escuchar cambios entre pestañas o eventos locales
     const handleStorageChange = () => reloadData();
@@ -565,6 +608,8 @@ export default function OwnerDashboard() {
         customerName: summary.customerName,
         importBatchId: a.importBatchId,
         importedAt: a.importedAt,
+        purchaseDate: a.purchaseDate && a.purchaseDate !== "2026-08-01" ? a.purchaseDate : undefined,
+        createdAt: a.createdAt,
         assignmentType: summary.assignmentType,
         screens: summary.screens,
         updated_at: a.updated_at || new Date().toISOString()
@@ -649,7 +694,7 @@ export default function OwnerDashboard() {
     seller: "Sin Asignar (En Stock)",
     purchaseDate: new Date().toISOString().split("T")[0],
     expirationDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-    monthlyCost: 2.00,
+    monthlyCost: 0,
     monthlyIncome: 14.00,
     notes: "",
     country: "Global",
@@ -708,10 +753,26 @@ export default function OwnerDashboard() {
       });
   }, [accounts, searchQuery, statusFilter]);
 
-  // CÁLCULO DE KPIs EN TIEMPO REAL
+  // CÁLCULO DE KPIs EN TIEMPO REAL (RESPETA MES NUEVO Y FILTRO DEL HEADER)
   const stats = useMemo(() => {
-    const totalIncome = accounts.reduce((sum, a) => sum + Number(a.monthlyIncome || 0), 0);
-    const totalExpenses = accounts.reduce((sum, a) => sum + Number(a.monthlyCost || 0), 0);
+    const prevMonthKey = getPreviousMonthKey(currentCalendarMonthKey);
+    const currentYearPrefix = currentCalendarMonthKey.slice(0, 4);
+
+    const matchesPeriod = (dateInput?: string) => {
+      const mKey = extractMonthKey(dateInput);
+      if (!mKey) return false;
+      if (dateFilter === "last_month") return mKey === prevMonthKey;
+      if (dateFilter === "this_year") return mKey.startsWith(currentYearPrefix);
+      return mKey === currentCalendarMonthKey;
+    };
+
+    const periodSales = sales.filter((s) => matchesPeriod(s.date));
+    const periodExpenses = expenses.filter((e) => matchesPeriod(e.date));
+
+    const totalIncome = periodSales.reduce((sum, s) => sum + Number(s.salePrice || 0), 0);
+    const salesAccountCost = periodSales.reduce((sum, s) => sum + Number(s.costPrice || 0), 0);
+    const opExpensesTotal = periodExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const totalExpenses = salesAccountCost + opExpensesTotal;
     const netProfit = totalIncome - totalExpenses;
     const margin = totalIncome > 0 ? ((netProfit / totalIncome) * 100).toFixed(1) : "0";
     const expiringCount = accounts.filter((a) => {
@@ -719,19 +780,38 @@ export default function OwnerDashboard() {
       return diffDays <= 7;
     }).length;
 
+    const periodLabel =
+      dateFilter === "last_month"
+        ? formatMonthLabel(prevMonthKey)
+        : dateFilter === "this_year"
+          ? `Año ${currentYearPrefix}`
+          : formatMonthLabel(currentCalendarMonthKey);
+
     return {
       totalRevenue: totalIncome,
-      totalExpenses: totalExpenses,
-      netProfit: netProfit,
-      marginPercentage: `+${margin}%`,
+      totalExpenses,
+      netProfit,
+      marginPercentage: `${netProfit >= 0 ? "+" : ""}${margin}%`,
       activeAccounts: accounts.length,
-      expiringSoon: expiringCount
+      salesCount: periodSales.length,
+      expensesCount: periodExpenses.length,
+      expiringSoon: expiringCount,
+      periodLabel
     };
-  }, [accounts]);
+  }, [accounts, sales, expenses, dateFilter, currentCalendarMonthKey]);
 
-  // FILTRADO DINÁMICO DE VENTAS (TIPO + PAGO + BÚSQUEDA)
+  // VENTAS Y GASTOS FILTRADOS ESTRICTAMENTE AL MES SELECCIONADO (CIERRE AUTOMÁTICO MES A MES)
+  const selectedMonthSales = useMemo(() => {
+    return sales.filter((s) => extractMonthKey(s.date) === selectedFinanceMonth);
+  }, [sales, selectedFinanceMonth]);
+
+  const selectedMonthExpenses = useMemo(() => {
+    return expenses.filter((e) => extractMonthKey(e.date) === selectedFinanceMonth);
+  }, [expenses, selectedFinanceMonth]);
+
+  // FILTRADO DINÁMICO DE VENTAS (MES + TIPO + PAGO + BÚSQUEDA)
   const filteredSales = useMemo(() => {
-    return sales.filter((s) => {
+    return selectedMonthSales.filter((s) => {
       const matchType = saleFilterType === "all" || s.type === saleFilterType;
       const matchPayment = saleFilterPayment === "all" || s.paymentMethod === saleFilterPayment;
       const q = saleSearchQuery.toLowerCase().trim();
@@ -744,18 +824,18 @@ export default function OwnerDashboard() {
 
       return matchType && matchPayment && matchSearch;
     });
-  }, [sales, saleFilterType, saleFilterPayment, saleSearchQuery]);
+  }, [selectedMonthSales, saleFilterType, saleFilterPayment, saleSearchQuery]);
 
-  // CÁLCULO DE MÉTRICAS FINANCIERAS DEL LIBRO DE VENTAS
+  // CÁLCULO DE MÉTRICAS FINANCIERAS DEL LIBRO DE VENTAS DEL MES SELECCIONADO
   const salesStats = useMemo(() => {
-    const totalCollected = sales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
-    const totalCost = sales.reduce((acc, s) => acc + Number(s.costPrice || 0), 0);
-    const totalProfit = sales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
+    const totalCollected = selectedMonthSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
+    const totalCost = selectedMonthSales.reduce((acc, s) => acc + Number(s.costPrice || 0), 0);
+    const totalProfit = selectedMonthSales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
     const margin = totalCollected > 0 ? ((totalProfit / totalCollected) * 100).toFixed(1) : "0";
 
-    const detalSales = sales.filter((s) => s.type === "detal");
-    const mayorSales = sales.filter((s) => s.type === "mayor");
-    const physicalSales = sales.filter((s) => s.isPhysicalSale || s.paymentMethod === "efectivo");
+    const detalSales = selectedMonthSales.filter((s) => s.type === "detal");
+    const mayorSales = selectedMonthSales.filter((s) => s.type === "mayor");
+    const physicalSales = selectedMonthSales.filter((s) => s.isPhysicalSale || s.paymentMethod === "efectivo");
 
     const detalRevenue = detalSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
     const detalProfit = detalSales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
@@ -763,11 +843,11 @@ export default function OwnerDashboard() {
     const mayorRevenue = mayorSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
     const mayorProfit = mayorSales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
 
-    const cashRevenue = sales
+    const cashRevenue = selectedMonthSales
       .filter((s) => s.paymentMethod === "efectivo")
       .reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
 
-    const digitalRevenue = sales
+    const digitalRevenue = selectedMonthSales
       .filter((s) => s.paymentMethod !== "efectivo")
       .reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
 
@@ -786,11 +866,11 @@ export default function OwnerDashboard() {
       cashRevenue,
       digitalRevenue
     };
-  }, [sales]);
+  }, [selectedMonthSales]);
 
-  // FILTRADO DINÁMICO DE GASTOS
+  // FILTRADO DINÁMICO DE GASTOS DEL MES SELECCIONADO
   const filteredExpenses = useMemo(() => {
-    return expenses.filter((e) => {
+    return selectedMonthExpenses.filter((e) => {
       const matchCat = expenseFilterCategory === "all" || e.category === expenseFilterCategory;
       const matchPayment = expenseFilterPayment === "all" || e.paymentMethod === expenseFilterPayment;
       const q = expenseSearchQuery.toLowerCase().trim();
@@ -802,13 +882,13 @@ export default function OwnerDashboard() {
 
       return matchCat && matchPayment && matchSearch;
     });
-  }, [expenses, expenseFilterCategory, expenseFilterPayment, expenseSearchQuery]);
+  }, [selectedMonthExpenses, expenseFilterCategory, expenseFilterPayment, expenseSearchQuery]);
 
-  // CÁLCULO DE MÉTRICAS CONSOLIDADAS (VENTAS + GASTOS)
+  // CÁLCULO DE MÉTRICAS CONSOLIDADAS DEL MES SELECCIONADO (VENTAS + GASTOS)
   const financeConsolidatedStats = useMemo(() => {
-    const totalCollected = sales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
-    const totalAccountCosts = sales.reduce((acc, s) => acc + Number(s.costPrice || 0), 0);
-    const totalOpExpenses = expenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+    const totalCollected = selectedMonthSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
+    const totalAccountCosts = selectedMonthSales.reduce((acc, s) => acc + Number(s.costPrice || 0), 0);
+    const totalOpExpenses = selectedMonthExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
     const grandTotalExpenses = totalAccountCosts + totalOpExpenses;
     const realNetProfit = totalCollected - grandTotalExpenses;
     const realMargin = totalCollected > 0 ? ((realNetProfit / totalCollected) * 100).toFixed(1) : "0";
@@ -820,10 +900,256 @@ export default function OwnerDashboard() {
       grandTotalExpenses,
       realNetProfit,
       realMargin,
-      totalSalesCount: sales.length,
-      totalExpensesCount: expenses.length
+      totalSalesCount: selectedMonthSales.length,
+      totalExpensesCount: selectedMonthExpenses.length
     };
-  }, [sales, expenses]);
+  }, [selectedMonthSales, selectedMonthExpenses]);
+
+  // HELPERS DE HISTORIAL MES A MES DE CUENTAS Y CIERRE MENSUAL
+  const getAccountOriginMonthKey = (acc: StreamingAccount): string | null => {
+    const rawIso =
+      acc.purchaseDate && acc.purchaseDate !== "2026-08-01"
+        ? acc.purchaseDate
+        : extractAccountTimestampIso({
+            purchaseDate: acc.purchaseDate,
+            createdAt: acc.createdAt,
+            importedAt: acc.importedAt,
+            updated_at: acc.updated_at,
+            id: acc.id
+          });
+    return extractMonthKey(rawIso || undefined);
+  };
+
+  const allAvailableMonthKeys = useMemo(() => {
+    const keys = new Set<string>();
+    keys.add(currentCalendarMonthKey);
+    keys.add(getPreviousMonthKey(currentCalendarMonthKey));
+
+    sales.forEach((s) => {
+      const k = extractMonthKey(s.date);
+      if (k) keys.add(k);
+    });
+    expenses.forEach((e) => {
+      const k = extractMonthKey(e.date);
+      if (k) keys.add(k);
+    });
+    accounts.forEach((a) => {
+      const orig = getAccountOriginMonthKey(a);
+      if (orig) keys.add(orig);
+      (a.screens || []).forEach((slot) => {
+        const ak = extractMonthKey(slot.assignedAt);
+        if (ak) keys.add(ak);
+      });
+    });
+    monthlyClosures.forEach((c) => {
+      if (c.monthKey) keys.add(c.monthKey);
+    });
+
+    return Array.from(keys).sort((a, b) => b.localeCompare(a));
+  }, [currentCalendarMonthKey, sales, expenses, accounts, monthlyClosures]);
+
+  const buildAccountMovementsForMonth = (monthKey: string) => {
+    const mSales = sales.filter((s) => extractMonthKey(s.date) === monthKey);
+    const coveredAccountRefs = new Set<string>();
+    mSales.forEach((s) => {
+      if (s.accountId) coveredAccountRefs.add(`id:${s.accountId}`);
+      if (s.accountEmail) coveredAccountRefs.add(`email:${s.accountEmail.toLowerCase().trim()}`);
+    });
+
+    type AccountHistoryMovement = {
+      id: string;
+      date: string;
+      source: "sale" | "assignment";
+      platform: string;
+      email: string;
+      modeLabel: string;
+      counterparty: string;
+      paymentMethod: string;
+      salePrice: number;
+      costPrice: number;
+      profit: number;
+      notes?: string;
+    };
+
+    const movements: AccountHistoryMovement[] = mSales.map((s) => {
+      const n = (s.notes || "").toLowerCase();
+      const c = (s.customerName || "").toLowerCase();
+      const modeLabel =
+        n.includes("cuenta completa") || c.includes("cuenta")
+          ? "Cuenta"
+          : n.includes("perfil") || n.includes("pantalla") || c.includes("perfil") || c.includes("pantalla")
+            ? "Perfil"
+            : s.type === "mayor"
+              ? "Cuenta / Mayor"
+              : "Perfil / Detal";
+      return {
+        id: s.id,
+        date: s.date,
+        source: "sale",
+        platform: s.platform,
+        email: s.accountEmail || "Entrega directa",
+        modeLabel,
+        counterparty: s.customerName,
+        paymentMethod: s.paymentMethod,
+        salePrice: Number(s.salePrice || 0),
+        costPrice: Number(s.costPrice || 0),
+        profit: Number(s.profit || 0),
+        notes: s.notes
+      };
+    });
+
+    // Complementar con asignaciones o ventas registradas en el inventario del mes sin registro duplicado en Libro de Ventas
+    accounts.forEach((acc) => {
+      const hasSaleRecordInMonth =
+        coveredAccountRefs.has(`id:${acc.id}`) ||
+        coveredAccountRefs.has(`email:${(acc.email || "").toLowerCase().trim()}`);
+      if (hasSaleRecordInMonth) return;
+
+      const monthSlots = (acc.screens || []).filter((slot) => {
+        if (slot.status === "available") return false;
+        if (slot.assignedAt) {
+          return extractMonthKey(slot.assignedAt) === monthKey;
+        }
+        return getAccountOriginMonthKey(acc) === monthKey;
+      });
+
+      if (monthSlots.length > 0) {
+        const isFull = monthSlots.length >= Math.max(1, acc.maxProfiles || 5) && acc.assignmentType === "full";
+        const firstAssignedAt = monthSlots.find((s) => s.assignedAt)?.assignedAt || acc.updated_at || acc.purchaseDate || `${monthKey}-01`;
+        const counterparty =
+          monthSlots[0]?.sellerName ||
+          monthSlots[0]?.customerName ||
+          (acc.seller && !acc.seller.includes("Sin Asignar") ? acc.seller : acc.customerName || "Asignada en stock");
+        const slotNumbers = monthSlots.map((s) => `#${s.screenNumber}`).join(", ");
+        movements.push({
+          id: `acc-mov-${acc.id}-${monthKey}`,
+          date: firstAssignedAt,
+          source: "assignment",
+          platform: acc.platform,
+          email: acc.email,
+          modeLabel: isFull ? "Cuenta" : monthSlots.length === 1 ? `Perfil #${monthSlots[0].screenNumber}` : `Perfiles ${slotNumbers}`,
+          counterparty,
+          paymentMethod: "inventario",
+          salePrice: 0,
+          costPrice: Number(acc.monthlyCost || 0),
+          profit: 0,
+          notes: acc.notes || "Movimiento de inventario"
+        });
+      }
+    });
+
+    const accountsAdded = accounts.filter((a) => getAccountOriginMonthKey(a) === monthKey);
+    return {
+      movements: movements.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+      accountsAdded
+    };
+  };
+
+  const monthlyFinanceHistory = useMemo(() => {
+    return allAvailableMonthKeys.map((monthKey) => {
+      const mSales = sales.filter((s) => extractMonthKey(s.date) === monthKey);
+      const mExpenses = expenses.filter((e) => extractMonthKey(e.date) === monthKey);
+      const { movements, accountsAdded } = buildAccountMovementsForMonth(monthKey);
+
+      const income = mSales.reduce((sum, s) => sum + Number(s.salePrice || 0), 0);
+      const accountCost = mSales.reduce((sum, s) => sum + Number(s.costPrice || 0), 0);
+      const opExpense = mExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      const totalExpense = accountCost + opExpense;
+      const netProfit = income - totalExpense;
+
+      const closure = monthlyClosures.find((c) => c.monthKey === monthKey);
+      const isCurrent = monthKey === currentCalendarMonthKey;
+      const isClosed = Boolean(closure) || monthKey < currentCalendarMonthKey;
+      const isBrandNewCleanMonth =
+        isCurrent &&
+        !isClosed &&
+        mSales.length === 0 &&
+        mExpenses.length === 0 &&
+        income === 0;
+
+      return {
+        monthKey,
+        label: formatMonthLabel(monthKey),
+        isCurrent,
+        isClosed,
+        isBrandNewCleanMonth,
+        closure,
+        salesCount: mSales.length,
+        expensesCount: mExpenses.length,
+        accountsAddedCount: accountsAdded.length,
+        movementsCount: movements.length,
+        income,
+        accountCost,
+        opExpense,
+        totalExpense,
+        netProfit
+      };
+    });
+  }, [allAvailableMonthKeys, sales, expenses, accounts, monthlyClosures, currentCalendarMonthKey]);
+
+  const selectedMonthAccountHistory = useMemo(() => {
+    return buildAccountMovementsForMonth(selectedFinanceMonth);
+  }, [selectedFinanceMonth, sales, accounts]);
+
+  const selectedMonthSummary = useMemo(() => {
+    return (
+      monthlyFinanceHistory.find((m) => m.monthKey === selectedFinanceMonth) || {
+        monthKey: selectedFinanceMonth,
+        label: formatMonthLabel(selectedFinanceMonth),
+        isCurrent: selectedFinanceMonth === currentCalendarMonthKey,
+        isClosed: selectedFinanceMonth < currentCalendarMonthKey,
+        isBrandNewCleanMonth: true,
+        closure: undefined,
+        salesCount: 0,
+        expensesCount: 0,
+        accountsAddedCount: 0,
+        movementsCount: 0,
+        income: 0,
+        accountCost: 0,
+        opExpense: 0,
+        totalExpense: 0,
+        netProfit: 0
+      }
+    );
+  }, [monthlyFinanceHistory, selectedFinanceMonth, currentCalendarMonthKey]);
+
+  const handleSelectFinanceMonth = (monthKey: string) => {
+    setSelectedFinanceMonth(monthKey);
+    const [yStr, mStr] = monthKey.split("-");
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (y && m >= 1 && m <= 12) {
+      setChartYear(y);
+      setChartMonth(m - 1);
+    }
+  };
+
+  const handleCloseMonthSnapshot = (monthKey: string) => {
+    const summary = monthlyFinanceHistory.find((m) => m.monthKey === monthKey);
+    if (!summary) return;
+    if (!confirm(`¿Confirmas guardar y cerrar el balance de ${summary.label}?\n\nIngresos: ${formatCurrency(summary.income)}\nGastos/Costos: ${formatCurrency(summary.totalExpense)}\nGanancia Neta: ${formatCurrency(summary.netProfit)}`)) {
+      return;
+    }
+    const snapshot: MonthlyFinanceClosure = {
+      monthKey,
+      closedAt: new Date().toISOString(),
+      totalRevenue: summary.income,
+      accountCost: summary.accountCost,
+      opExpenses: summary.opExpense,
+      netProfit: summary.netProfit,
+      salesCount: summary.salesCount,
+      accountsCount: summary.movementsCount,
+      autoClosed: false
+    };
+    const nextClosures = [
+      snapshot,
+      ...monthlyClosures.filter((c) => c.monthKey !== monthKey)
+    ];
+    setMonthlyClosures(nextClosures);
+    saveStoredMonthlyClosures(nextClosures);
+    setSaleSuccessMessage(`¡Cierre mensual de ${summary.label} guardado en el historial!`);
+    setTimeout(() => setSaleSuccessMessage(null), 4000);
+  };
 
   // DATOS PARA LA GRÁFICA FINANCIERA (MENSUAL / ANUAL)
   const chartData = useMemo(() => {
@@ -832,20 +1158,36 @@ export default function OwnerDashboard() {
       "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
     ];
 
+    const extractYearMonthDay = (dateInput: string) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+        return {
+          y: Number(dateInput.slice(0, 4)),
+          m: Number(dateInput.slice(5, 7)) - 1,
+          d: Number(dateInput.slice(8, 10))
+        };
+      }
+      const parsed = new Date(dateInput);
+      return {
+        y: parsed.getFullYear(),
+        m: parsed.getMonth(),
+        d: parsed.getDate()
+      };
+    };
+
     if (chartPeriod === "anual") {
       const shortMonths = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
       const items = shortMonths.map((name, idx) => {
         const monthSales = sales.filter((s) => {
-          const d = new Date(s.date);
-          return d.getFullYear() === chartYear && d.getMonth() === idx;
+          const p = extractYearMonthDay(s.date);
+          return p.y === chartYear && p.m === idx;
         });
         const income = monthSales.reduce((sum, s) => sum + Number(s.salePrice || 0), 0);
         const accountCost = monthSales.reduce((sum, s) => sum + Number(s.costPrice || 0), 0);
 
         const monthExpenses = expenses.filter((e) => {
-          const d = new Date(e.date);
-          return d.getFullYear() === chartYear && d.getMonth() === idx;
+          const p = extractYearMonthDay(e.date);
+          return p.y === chartYear && p.m === idx;
         });
         const opExpense = monthExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
@@ -890,17 +1232,15 @@ export default function OwnerDashboard() {
 
       const items = weeks.map((w) => {
         const weekSales = sales.filter((s) => {
-          const d = new Date(s.date);
-          const day = d.getDate();
-          return d.getFullYear() === chartYear && d.getMonth() === chartMonth && day >= w.start && day <= w.end;
+          const p = extractYearMonthDay(s.date);
+          return p.y === chartYear && p.m === chartMonth && p.d >= w.start && p.d <= w.end;
         });
         const income = weekSales.reduce((sum, s) => sum + Number(s.salePrice || 0), 0);
         const accountCost = weekSales.reduce((sum, s) => sum + Number(s.costPrice || 0), 0);
 
         const weekExpenses = expenses.filter((e) => {
-          const d = new Date(e.date);
-          const day = d.getDate();
-          return d.getFullYear() === chartYear && d.getMonth() === chartMonth && day >= w.start && day <= w.end;
+          const p = extractYearMonthDay(e.date);
+          return p.y === chartYear && p.m === chartMonth && p.d >= w.start && p.d <= w.end;
         });
         const opExpense = weekExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
@@ -1043,7 +1383,7 @@ export default function OwnerDashboard() {
       preselectedAccount && preStats?.isFullSellerAccount
     );
     const saleType: "detal" | "mayor" = isResellerAccount ? "mayor" : "detal";
-    const defCost = preselectedAccount ? (preselectedAccount.monthlyCost || 2.0) : (firstPlat?.defaultCost || 2.0);
+    const defCost = preselectedAccount ? (preselectedAccount.monthlyCost ?? 0) : (firstPlat?.defaultCost ?? 0);
     const defPrice = isResellerAccount
       ? (firstPlat?.wholesalePrice || 3.0)
       : (firstPlat?.retailPrice || firstPlat?.price || 3.5);
@@ -1064,7 +1404,7 @@ export default function OwnerDashboard() {
       profit: defProfit,
       notes: preselectedAccount
         ? (saleType === "detal" && firstAvailableScreen
-            ? `Venta de Pantalla #${firstAvailableScreen} (${preselectedAccount.email})`
+            ? `Venta de Perfil #${firstAvailableScreen} (${preselectedAccount.email})`
             : `Venta manual: ${preselectedAccount.email}`)
         : "Venta directa en persona",
       isPhysicalSale: false,
@@ -1084,7 +1424,7 @@ export default function OwnerDashboard() {
     const chosenScreenNum = saleForm.selectedScreenNumber;
     const screenNoteSuffix =
       saleForm.selectedAccountId !== "manual" && saleForm.type === "detal" && chosenScreenNum
-        ? ` • Pantalla #${chosenScreenNum}`
+        ? ` • Perfil #${chosenScreenNum}`
         : "";
 
     const newRecord: SaleRecord = {
@@ -1100,7 +1440,7 @@ export default function OwnerDashboard() {
       costPrice: Number(saleForm.costPrice) || 0,
       salePrice: Number(saleForm.salePrice) || 0,
       profit: Number(saleForm.profit) || 0,
-      notes: ((saleForm.notes.trim() || "") + (saleForm.notes.includes("Pantalla #") ? "" : screenNoteSuffix)).trim() || undefined,
+      notes: ((saleForm.notes.trim() || "") + (saleForm.notes.includes("Perfil #") || saleForm.notes.includes("Pantalla #") ? "" : screenNoteSuffix)).trim() || undefined,
       isPhysicalSale: saleForm.isPhysicalSale
     };
 
@@ -1172,7 +1512,9 @@ export default function OwnerDashboard() {
 
     const updatedSales = [newRecord, ...sales];
     setSales(updatedSales);
-    saveStoredSales(updatedSales);
+    persistNewSale(newRecord, updatedSales);
+    const saleMonth = extractMonthKey(newRecord.date);
+    if (saleMonth) handleSelectFinanceMonth(saleMonth);
     setIsSaleModalOpen(false);
     setSaleSuccessMessage(`¡Venta registrada con éxito! Ganancia añadida: ${formatCurrency(newRecord.profit)}`);
     setTimeout(() => setSaleSuccessMessage(null), 3000);
@@ -1183,7 +1525,7 @@ export default function OwnerDashboard() {
     if (confirm("¿Estás seguro de eliminar este registro del libro de ventas?")) {
       const updated = sales.filter((s) => s.id !== saleId);
       setSales(updated);
-      saveStoredSales(updated);
+      deleteStoredSaleRecord(saleId, updated);
     }
   };
 
@@ -1269,7 +1611,9 @@ export default function OwnerDashboard() {
     }
 
     setExpenses(updated);
-    saveStoredExpenses(updated);
+    persistSingleExpense(newExpenseRecord, updated);
+    const expMonth = extractMonthKey(newExpenseRecord.date);
+    if (expMonth) handleSelectFinanceMonth(expMonth);
     setIsExpenseModalOpen(false);
     setExpenseSuccessMessage(
       editingExpenseId ? "Gasto actualizado con éxito" : `¡Gasto registrado con éxito! Monto: ${formatCurrency(newExpenseRecord.amount)}`
@@ -1282,7 +1626,7 @@ export default function OwnerDashboard() {
     if (confirm("¿Estás seguro de eliminar este registro de gasto?")) {
       const updated = expenses.filter((e) => e.id !== expenseId);
       setExpenses(updated);
-      saveStoredExpenses(updated);
+      deleteStoredExpenseRecord(expenseId, updated);
     }
   };
 
@@ -1317,10 +1661,10 @@ export default function OwnerDashboard() {
       name: "",
       color: "text-indigo-400 bg-indigo-950/40 border-indigo-500/30",
       defaultProfiles: 5,
-      defaultCost: 2.0,
+      defaultCost: 0,
       defaultIncome: 14.0,
       price: 3.5,
-      category: "Full HD • 1 Pantalla",
+      category: "Full HD • 1 Perfil",
       stock: 10,
       badge: "Nuevo",
       features: ["Acceso Inmediato 24/7", "Garantía de Servicio", "Soporte dedicado"]
@@ -1367,7 +1711,7 @@ export default function OwnerDashboard() {
     const firstPlat = catalogPlatforms[0] || {
       name: "Netflix Premium 4K",
       defaultProfiles: 5,
-      defaultCost: 2.0,
+      defaultCost: 0,
       defaultIncome: 15.0
     };
     const defaultScreens = normalizeAccountScreens({
@@ -1383,7 +1727,7 @@ export default function OwnerDashboard() {
       seller: "Sin Asignar (En Stock)",
       purchaseDate: new Date().toISOString().split("T")[0],
       expirationDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-      monthlyCost: firstPlat.defaultCost,
+      monthlyCost: firstPlat.defaultCost ?? 0,
       monthlyIncome: firstPlat.defaultIncome,
       notes: "",
       country: "Global",
@@ -1506,6 +1850,8 @@ export default function OwnerDashboard() {
             country: item.country,
             isVerified: item.isVerified,
             customerName: item.customerName,
+            purchaseDate: item.purchaseDate && item.purchaseDate !== "2026-08-01" ? item.purchaseDate : undefined,
+            createdAt: item.createdAt,
             assignmentType: item.assignmentType,
             screens: item.screens,
             updated_at: nowTimestamp
@@ -1532,6 +1878,7 @@ export default function OwnerDashboard() {
         screens: summary.screens,
         platformColor: platObj.color,
         status: summary.status as any,
+        createdAt: nowTimestamp,
         updated_at: nowTimestamp
       };
       persistAccounts([newAcc, ...accounts]);
@@ -1552,6 +1899,8 @@ export default function OwnerDashboard() {
         country: newAcc.country,
         isVerified: newAcc.isVerified,
         customerName: summary.customerName,
+        purchaseDate: newAcc.purchaseDate,
+        createdAt: nowTimestamp,
         assignmentType: summary.assignmentType,
         screens: summary.screens,
         updated_at: nowTimestamp
@@ -1609,7 +1958,7 @@ export default function OwnerDashboard() {
     setIsAssignModalOpen(true);
   };
 
-  // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA COMPLETA O UNA/VARIAS PANTALLAS)
+  // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA O UNO/VARIOS PERFILES)
   const handleSaveAssignment = async () => {
     if (!assigningAccount) return;
     const selectedSeller = sellers.find((s) => s.id === selectedSellerToAssign);
@@ -1618,12 +1967,12 @@ export default function OwnerDashboard() {
 
     if (assignMode === "screen") {
       if (!selectedSeller) {
-        alert("Por favor selecciona el vendedor al que deseas asignar la(s) pantalla(s).");
+        alert("Por favor selecciona el vendedor al que deseas asignar el o los perfiles.");
         return;
       }
       const sortedScreens = Array.from(new Set(selectedScreenNumbers)).sort((a, b) => a - b);
       if (sortedScreens.length === 0) {
-        alert("Por favor selecciona al menos una pantalla disponible.");
+        alert("Por favor selecciona al menos un perfil disponible.");
         return;
       }
       const invalidSelection = sortedScreens.some((num) => {
@@ -1631,7 +1980,7 @@ export default function OwnerDashboard() {
         return !slot || slot.status !== "available";
       });
       if (invalidSelection) {
-        alert("Una o más pantallas seleccionadas ya están vendidas o asignadas. Selecciona solo pantallas disponibles.");
+        alert("Uno o más perfiles seleccionados ya están vendidos o asignados. Selecciona solo perfiles disponibles.");
         return;
       }
 
@@ -1657,8 +2006,8 @@ export default function OwnerDashboard() {
 
       const screensLabel =
         sortedScreens.length === 1
-          ? `Pantalla #${sortedScreens[0]}`
-          : `Pantallas ${sortedScreens.map((n) => `#${n}`).join(", ")}`;
+          ? `Perfil #${sortedScreens[0]}`
+          : `Perfiles ${sortedScreens.map((n) => `#${n}`).join(", ")}`;
 
       let targetStored: StoredStreamingAccount | null = null;
 
@@ -1676,7 +2025,7 @@ export default function OwnerDashboard() {
             updated_at: assignTimestamp,
             notes:
               (acc.notes ? acc.notes + " • " : "") +
-              `${screensLabel} asignada${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
+              `${screensLabel} asignado${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
           };
           targetStored = {
             id: item.id,
@@ -1695,6 +2044,8 @@ export default function OwnerDashboard() {
             country: item.country,
             isVerified: item.isVerified,
             customerName: item.customerName,
+            purchaseDate: item.purchaseDate && item.purchaseDate !== "2026-08-01" ? item.purchaseDate : undefined,
+            createdAt: item.createdAt,
             assignmentType: item.assignmentType,
             screens: item.screens,
             updated_at: assignTimestamp
@@ -1709,14 +2060,14 @@ export default function OwnerDashboard() {
       }
 
       const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
-      const fullCost = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
+      const fullCost = Number(assigningAccount.monthlyCost ?? platObj?.defaultCost ?? 0);
       const costPrice = Number(((fullCost / Math.max(1, assigningAccount.maxProfiles || 5)) * sortedScreens.length).toFixed(2));
       const salePrice = Number(assignSalePrice) || 0;
       const profit = Math.max(0, Number((salePrice - costPrice).toFixed(2)));
 
       const newRecord: SaleRecord = {
         id: `sale-${Date.now()}`,
-        date: new Date().toISOString(),
+        date: assignTimestamp,
         type: "mayor",
         platform: assigningAccount.platform,
         accountId: assigningAccount.id,
@@ -1733,18 +2084,19 @@ export default function OwnerDashboard() {
 
       const updatedSales = [newRecord, ...sales];
       setSales(updatedSales);
-      saveStoredSales(updatedSales);
+      persistNewSale(newRecord, updatedSales);
 
-      setSaleSuccessMessage(`¡${screensLabel} asignada${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name}! Venta registrada por ${formatCurrency(salePrice)}.`);
+      setSaleSuccessMessage(`¡${screensLabel} asignado${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name}! Venta registrada por ${formatCurrency(salePrice)}.`);
       setTimeout(() => setSaleSuccessMessage(null), 4000);
     } else {
       // Modo Cuenta Completa
       if (selectedSeller && stats.occupiedCount > 0 && !stats.isFullSellerAccount) {
-        if (!confirm(`Esta cuenta tiene ${stats.occupiedCount} pantalla(s) registradas previamente. ¿Deseas sobreescribir y asignar la cuenta completa a ${selectedSeller.name}?`)) {
+        if (!confirm(`Esta cuenta tiene ${stats.occupiedCount} perfil(es) registrados previamente. ¿Deseas sobreescribir y asignar la Cuenta completa a ${selectedSeller.name}?`)) {
           return;
         }
       }
 
+      const assignTimestamp = new Date().toISOString();
       const nextScreens: ScreenSlot[] = selectedSeller
         ? Array.from({ length: Math.max(1, assigningAccount.maxProfiles || 5) }, (_, idx) => ({
             screenNumber: idx + 1,
@@ -1752,7 +2104,7 @@ export default function OwnerDashboard() {
             sellerId: selectedSeller.id,
             sellerName: selectedSeller.name,
             soldBy: "seller",
-            assignedAt: new Date().toISOString()
+            assignedAt: assignTimestamp
           }))
         : Array.from({ length: Math.max(1, assigningAccount.maxProfiles || 5) }, (_, idx) => ({
             screenNumber: idx + 1,
@@ -1764,7 +2116,6 @@ export default function OwnerDashboard() {
         nextScreens
       );
 
-      const assignTimestamp = new Date().toISOString();
       let targetStored: StoredStreamingAccount | null = null;
 
       const updated = accounts.map((acc) => {
@@ -1780,7 +2131,7 @@ export default function OwnerDashboard() {
             status: (acc.status === "expired" || acc.status === "expiring" ? acc.status : summary.status) as any,
             updated_at: assignTimestamp,
             notes: selectedSeller
-              ? (acc.notes ? acc.notes + " • " : "") + `Cuenta completa vendida a revendedor ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
+              ? (acc.notes ? acc.notes + " • " : "") + `Cuenta vendida a revendedor ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
               : acc.notes
           };
           targetStored = {
@@ -1800,6 +2151,8 @@ export default function OwnerDashboard() {
             country: item.country,
             isVerified: item.isVerified,
             customerName: item.customerName,
+            purchaseDate: item.purchaseDate && item.purchaseDate !== "2026-08-01" ? item.purchaseDate : undefined,
+            createdAt: item.createdAt,
             assignmentType: item.assignmentType,
             screens: item.screens,
             updated_at: assignTimestamp
@@ -1815,32 +2168,32 @@ export default function OwnerDashboard() {
 
       if (selectedSeller) {
         const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
-        const costPrice = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
+        const costPrice = Number(assigningAccount.monthlyCost ?? platObj?.defaultCost ?? 0);
         const salePrice = Number(assignSalePrice) || 0;
         const profit = Math.max(0, Number((salePrice - costPrice).toFixed(2)));
 
         const newRecord: SaleRecord = {
           id: `sale-${Date.now()}`,
-          date: new Date().toISOString(),
+          date: assignTimestamp,
           type: "mayor",
           platform: assigningAccount.platform,
           accountId: assigningAccount.id,
           accountEmail: assigningAccount.email,
-          customerName: selectedSeller.name,
+          customerName: `${selectedSeller.name} (Cuenta)`,
           customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
           paymentMethod: "efectivo",
           costPrice,
           salePrice,
           profit,
-          notes: `Venta automática de cuenta completa al revendedor ${selectedSeller.name}`,
+          notes: `Venta automática de Cuenta completa al revendedor ${selectedSeller.name}`,
           isPhysicalSale: false
         };
 
         const updatedSales = [newRecord, ...sales];
         setSales(updatedSales);
-        saveStoredSales(updatedSales);
+        persistNewSale(newRecord, updatedSales);
 
-        setSaleSuccessMessage(`¡Cuenta completa vendida y asignada a ${selectedSeller.name}! Se registró la venta por ${formatCurrency(salePrice)} en el Libro de Ventas.`);
+        setSaleSuccessMessage(`¡Cuenta vendida y asignada a ${selectedSeller.name}! Se registró la venta por ${formatCurrency(salePrice)} en Finanzas.`);
         setTimeout(() => setSaleSuccessMessage(null), 4000);
       }
     }
@@ -1854,7 +2207,7 @@ export default function OwnerDashboard() {
   const handleQuickUnassign = async (acc: StreamingAccount) => {
     const stats = getAccountScreenStats(acc);
     if (acc.assignmentType === "screens" || stats.soldByOwnerScreens.length > 0 || stats.distinctSellers.length > 1) {
-      if (!confirm(`¿Deseas liberar todas las ${stats.occupiedCount} pantallas vendidas/asignadas de "${acc.email}" y devolver la cuenta completa a stock libre?`)) {
+      if (!confirm(`¿Deseas liberar todos los ${stats.occupiedCount} perfiles vendidos/asignados de "${acc.email}" y devolver la cuenta completa a stock libre?`)) {
         return;
       }
     }
@@ -2057,7 +2410,7 @@ export default function OwnerDashboard() {
           name: String(rawPlatform),
           color: "text-indigo-400 bg-indigo-950/40 border-indigo-500/30",
           defaultProfiles: 5,
-          defaultCost: 2.0,
+          defaultCost: 0,
           defaultIncome: 14.0
         };
         
@@ -2152,10 +2505,10 @@ export default function OwnerDashboard() {
           sellerId: matchedSeller ? matchedSeller.id : undefined,
           profilesOccupied: getAccountScreenStats({ maxProfiles, occupiedProfiles: occupied, screens: importedScreens }).occupiedCount,
           maxProfiles,
-          purchaseDate: new Date().toISOString().split("T")[0],
+          purchaseDate: importTime.split("T")[0],
           expirationDate: expDate,
           status: calculatedStatus,
-          monthlyCost: platObj.defaultCost,
+          monthlyCost: platObj.defaultCost ?? 0,
           monthlyIncome: platObj.defaultIncome,
           notes: String(rawNotesVal || "Importado vía Excel/CSV"),
           country: country || "Global",
@@ -2163,6 +2516,7 @@ export default function OwnerDashboard() {
           customerName: customerName || undefined,
           importBatchId: batchId,
           importedAt: importTime,
+          createdAt: importTime,
           assignmentType: matchedSeller ? "full" : occupied > 0 ? "screens" : undefined,
           screens: importedScreens
         });
@@ -2197,8 +2551,11 @@ export default function OwnerDashboard() {
             customerName: summary.customerName,
             importBatchId: a.importBatchId,
             importedAt: a.importedAt,
+            purchaseDate: a.purchaseDate && a.purchaseDate !== "2026-08-01" ? a.purchaseDate : undefined,
+            createdAt: a.createdAt,
             assignmentType: summary.assignmentType,
-            screens: summary.screens
+            screens: summary.screens,
+            updated_at: a.updated_at || importTime
           };
         });
 
@@ -2500,21 +2857,21 @@ export default function OwnerDashboard() {
 
                 <button
                   onClick={() => {
-                    setActiveTab("ventas");
+                    setActiveTab("finanzas");
                     setMobileMenuOpen(false);
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
-                    activeTab === "ventas" 
+                    (activeTab === "finanzas" || activeTab === "ventas")
                       ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
                       : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Receipt className="w-4 h-4" />
-                    <span>Libro Contable & Finanzas</span>
+                    <span>Finanzas & Historial</span>
                   </div>
                   <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/60 text-emerald-400 border border-emerald-500/30 font-mono font-bold">
-                    {sales.length}
+                    {selectedMonthSales.length}
                   </span>
                 </button>
 
@@ -2671,19 +3028,19 @@ export default function OwnerDashboard() {
             </button>
 
             <button
-              onClick={() => setActiveTab("ventas")}
+              onClick={() => setActiveTab("finanzas")}
               className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
-                activeTab === "ventas" 
+                (activeTab === "finanzas" || activeTab === "ventas")
                   ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
                   : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
               }`}
             >
               <div className="flex items-center gap-2.5">
                 <Receipt className="w-4 h-4 text-emerald-400" />
-                <span>Libro de Ventas</span>
+                <span>Finanzas (Mes a Mes)</span>
               </div>
               <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-emerald-400 font-mono font-medium">
-                {sales.length}
+                {selectedMonthSales.length}
               </span>
             </button>
 
@@ -2868,17 +3225,17 @@ export default function OwnerDashboard() {
             <span>Resumen Global</span>
           </button>
           <button
-            onClick={() => setActiveTab("ventas")}
+            onClick={() => setActiveTab("finanzas")}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 ${
-              activeTab === "ventas" 
+              (activeTab === "finanzas" || activeTab === "ventas")
                 ? "bg-[#E50914] text-white shadow-md shadow-red-950/60" 
                 : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
-            <span>Libro de Ventas (Sheet)</span>
+            <span>Finanzas</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/60 text-emerald-300 border border-emerald-500/30 font-mono">
-              +{formatCurrency(salesStats.totalProfit)}
+              {selectedMonthSummary.label.split(" ")[0]} • {formatCurrency(financeConsolidatedStats.realNetProfit)}
             </span>
           </button>
           <button
@@ -2922,50 +3279,56 @@ export default function OwnerDashboard() {
           </button>
         </div>
 
-        {/* FINANCIAL KPI CARDS (RESUMEN FINANCIERO) */}
+        {/* FINANCIAL KPI CARDS (RESUMEN FINANCIERO DEL MES ACTIVO / FILTRO) */}
         {(activeTab === "resumen" || activeTab === "todo") && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 mb-8">
             {/* Ingresos */}
             <div className="bg-[#181818] border border-[#2a2a2a] hover:border-zinc-600 rounded-2xl p-3.5 sm:p-5 relative overflow-hidden transition-all duration-300 hover:scale-[1.02] shadow-xl group min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Ingresos Totales</span>
+                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Ingresos ({stats.periodLabel})</span>
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20 shrink-0">
                   <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-white mt-2 font-mono tracking-tight truncate">{formatCurrency(stats.totalRevenue)}</div>
               <div className="text-[10px] sm:text-[11px] text-emerald-400 mt-1 font-semibold truncate flex items-center gap-1">
-                <span>Basado en ocupación</span>
+                <span>{stats.salesCount} ventas en el periodo</span>
               </div>
             </div>
 
             {/* Gastos */}
             <div className="bg-[#181818] border border-[#2a2a2a] hover:border-zinc-600 rounded-2xl p-3.5 sm:p-5 transition-all duration-300 hover:scale-[1.02] shadow-xl group min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Costos Cuentas</span>
+                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Costos & Gastos</span>
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center border border-red-500/20 shrink-0">
                   <TrendingDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-white mt-2 font-mono tracking-tight truncate">{formatCurrency(stats.totalExpenses)}</div>
               <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-1 font-medium truncate">
-                {accounts.length} cuentas en inventario
+                {stats.expensesCount} gastos • {stats.activeAccounts} cuentas stock
               </div>
             </div>
 
             {/* Ganancia Neta */}
-            <div className="bg-gradient-to-br from-[#1c1c1c] to-[#141414] border border-[#E50914]/50 rounded-2xl p-3.5 sm:p-5 shadow-2xl shadow-red-950/40 relative overflow-hidden transition-all duration-300 hover:scale-[1.02] min-w-0">
+            <div
+              onClick={() => setActiveTab("finanzas")}
+              className="bg-gradient-to-br from-[#1c1c1c] to-[#141414] border border-[#E50914]/50 rounded-2xl p-3.5 sm:p-5 shadow-2xl shadow-red-950/40 relative overflow-hidden transition-all duration-300 hover:scale-[1.02] min-w-0 cursor-pointer"
+              title="Clic para abrir Finanzas e Historial Mes a Mes"
+            >
               <div className="absolute top-0 right-0 w-24 h-24 bg-[#E50914]/10 rounded-full blur-2xl pointer-events-none" />
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] sm:text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5 truncate">
                   <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#E50914] animate-pulse shrink-0" />
-                  <span className="truncate">Ganancia Neta</span>
+                  <span className="truncate">Ganancia ({stats.periodLabel})</span>
                 </span>
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E50914]/20 text-[#E50914] flex items-center justify-center border border-[#E50914]/40 shrink-0">
                   <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-2 font-mono tracking-tight truncate">{formatCurrency(stats.netProfit)}</div>
+              <div className={`text-xl sm:text-2xl font-black mt-2 font-mono tracking-tight truncate ${stats.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                {formatCurrency(stats.netProfit)}
+              </div>
               <div className="text-[10px] sm:text-[11px] text-zinc-300 mt-1 font-bold truncate">
                 Margen: <span className="text-[#E50914] font-black">{stats.marginPercentage}</span>
               </div>
@@ -2987,44 +3350,60 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* SECCIÓN LIBRO CONTABLE, GASTOS & BALANCE FINANCIERO */}
-        {(activeTab === "ventas" || activeTab === "todo") && (
+        {/* SECCIÓN FINANZAS, CIERRE MENSUAL E HISTORIAL DE CUENTAS MES A MES */}
+        {(activeTab === "finanzas" || activeTab === "ventas" || activeTab === "todo") && (
           <section id="ventas-sheet" className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-3.5 sm:p-6 mb-8 shadow-2xl max-w-full overflow-hidden">
             {/* Cabecera Principal */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-5 border-b border-[#282828]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 pb-5 border-b border-[#282828]">
               <div>
-                <div className="flex items-center gap-2.5 mb-1.5">
+                <div className="flex items-center gap-2.5 mb-1.5 flex-wrap">
                   <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />
                   <h2 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
                     <Receipt className="w-5 h-5 text-[#E50914]" />
-                    <span>Libro Contable, Gastos & Balance Financiero</span>
+                    <span>Finanzas &amp; Historial Mes a Mes</span>
                   </h2>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    selectedMonthSummary.isClosed
+                      ? "bg-zinc-800/90 text-zinc-300 border-zinc-600/60"
+                      : selectedMonthSummary.isBrandNewCleanMonth
+                        ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/40"
+                        : "bg-blue-950/70 text-blue-300 border-blue-500/40"
+                  }`}>
+                    {selectedMonthSummary.label} •{" "}
+                    {selectedMonthSummary.isClosed
+                      ? "Cerrado (Histórico)"
+                      : selectedMonthSummary.isBrandNewCleanMonth
+                        ? "Mes Nuevo • $0.00"
+                        : "En Curso"}
+                  </span>
                 </div>
                 <p className="text-xs text-zinc-400">
-                  Control contable de ventas (detal/mayor), registro de gastos operativos, balances netos y análisis gráfico mensual/anual
+                  Cada mes inicia con finanzas nuevas desde $0.00 y guarda automáticamente el cierre e historial de cuentas de meses anteriores.
                 </p>
               </div>
 
               {/* Botones de acción dinámicos según la sub-pestaña */}
               <div className="flex flex-wrap items-center gap-2">
+                {selectedFinanceMonth !== currentCalendarMonthKey && (
+                  <button
+                    onClick={() => handleSelectFinanceMonth(currentCalendarMonthKey)}
+                    className="px-3 py-2 bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/40 text-xs font-bold rounded-xl flex items-center gap-1.5 transition"
+                    title="Volver al mes actual en curso"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Mes Actual ({formatMonthLabel(currentCalendarMonthKey)})</span>
+                  </button>
+                )}
+
                 {financeSubTab === "ventas" && (
-                  <>
-                    <button
-                      onClick={handleExportSalesExcel}
-                      className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/10 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition shadow-sm backdrop-blur-md"
-                      title="Descargar libro de ventas en formato Excel (.xlsx)"
-                    >
-                      <Download className="w-3.5 h-3.5 text-zinc-300" />
-                      <span>Excel Ventas</span>
-                    </button>
-                    <button
-                      onClick={() => handleOpenCreateSale()}
-                      className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-black rounded-xl flex items-center gap-1.5 shadow-lg shadow-red-950/60 transition-transform active:scale-95"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>+ Registrar Venta</span>
-                    </button>
-                  </>
+                  <button
+                    onClick={handleExportSalesExcel}
+                    className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/10 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition shadow-sm backdrop-blur-md"
+                    title="Descargar libro de ventas del mes en formato Excel (.xlsx)"
+                  >
+                    <Download className="w-3.5 h-3.5 text-zinc-300" />
+                    <span>Excel Ventas</span>
+                  </button>
                 )}
 
                 {financeSubTab === "gastos" && (
@@ -3032,7 +3411,7 @@ export default function OwnerDashboard() {
                     <button
                       onClick={handleExportExpensesExcel}
                       className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/10 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition shadow-sm backdrop-blur-md"
-                      title="Descargar libro de gastos en formato Excel (.xlsx)"
+                      title="Descargar libro de gastos del mes en formato Excel (.xlsx)"
                     >
                       <Download className="w-3.5 h-3.5 text-zinc-300" />
                       <span>Excel Gastos</span>
@@ -3069,8 +3448,101 @@ export default function OwnerDashboard() {
                     </button>
                   </div>
                 )}
+
+                {financeSubTab !== "gastos" && (
+                  <button
+                    onClick={() => handleOpenCreateSale()}
+                    className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-black rounded-xl flex items-center gap-1.5 shadow-lg shadow-red-950/60 transition-transform active:scale-95"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>+ Registrar Venta</span>
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* BARRA SELECTORA DE MES (CONSULTA MES A MES + CIERRE) */}
+            <div className="mb-5 p-3 sm:p-3.5 rounded-xl bg-[#121212] border border-[#282828] flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1">
+                  <History className="w-3.5 h-3.5 text-[#E50914]" />
+                  <span>Consultar Mes:</span>
+                </span>
+                {monthlyFinanceHistory.slice(0, 6).map((m) => {
+                  const isActive = m.monthKey === selectedFinanceMonth;
+                  return (
+                    <button
+                      key={m.monthKey}
+                      type="button"
+                      onClick={() => handleSelectFinanceMonth(m.monthKey)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
+                        isActive
+                          ? "bg-[#E50914] text-white border-[#E50914] shadow-md shadow-red-950/40"
+                          : "bg-[#1a1a1a] text-zinc-300 border-[#2e2e2e] hover:border-zinc-500 hover:text-white"
+                      }`}
+                    >
+                      <span>{m.label}</span>
+                      {m.isCurrent ? (
+                        <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
+                          isActive ? "bg-black/30 text-white" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"
+                        }`}>
+                          Actual
+                        </span>
+                      ) : (
+                        <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
+                          isActive ? "bg-black/30 text-white" : "bg-zinc-800 text-zinc-400"
+                        }`}>
+                          Cerrado
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  value={selectedFinanceMonth}
+                  onChange={(e) => handleSelectFinanceMonth(e.target.value)}
+                  className="bg-[#1a1a1a] border border-[#333333] text-xs text-white rounded-xl px-3 py-1.5 focus:outline-none focus:border-[#E50914]"
+                  title="Seleccionar cualquier mes del historial"
+                >
+                  {monthlyFinanceHistory.map((m) => (
+                    <option key={m.monthKey} value={m.monthKey}>
+                      {m.label} ({m.isCurrent ? "Actual" : "Cerrado"}) — {formatCurrency(m.netProfit)}
+                    </option>
+                  ))}
+                </select>
+
+                {!selectedMonthSummary.closure && (
+                  <button
+                    type="button"
+                    onClick={() => handleCloseMonthSnapshot(selectedFinanceMonth)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-950/50 hover:bg-amber-900/70 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition"
+                    title="Guardar cierre contable de este mes en el archivo histórico"
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>Cerrar Mes</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {monthRolloverNotice && (
+              <div className="mb-5 p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-semibold">{monthRolloverNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMonthRolloverNotice(null)}
+                  className="text-emerald-300 hover:text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* Mensajes de feedback */}
             {saleSuccessMessage && (
@@ -3086,14 +3558,14 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {/* 4 CARDS: CONSOLIDADO FINANCIERO GENERAL */}
+            {/* 4 CARDS: CONSOLIDADO FINANCIERO DEL MES SELECCIONADO */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 mb-6">
               {/* Ingresos Totales */}
               <div className="bg-[#141414] border border-[#2a2a2a] hover:border-emerald-500/40 rounded-xl p-3 sm:p-4 transition group min-w-0 overflow-hidden">
                 <div className="flex items-center justify-between text-xs text-zinc-400 gap-1">
                   <span className="font-bold uppercase text-[9px] sm:text-[10px] tracking-wider text-emerald-400 flex items-center gap-1.5 truncate">
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="truncate">Ingresos Brutos</span>
+                    <span className="truncate">Ingresos ({selectedMonthSummary.label.split(" ")[0]})</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/60 px-1.5 py-0.5 rounded shrink-0">
                     {financeConsolidatedStats.totalSalesCount} vts
@@ -3103,7 +3575,7 @@ export default function OwnerDashboard() {
                   {formatCurrency(financeConsolidatedStats.totalCollected)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 truncate">
-                  Cobros en ventas
+                  Cobros de {selectedMonthSummary.label}
                 </div>
               </div>
 
@@ -3115,14 +3587,14 @@ export default function OwnerDashboard() {
                     <span className="truncate">Costo Cuentas</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/60 px-1.5 py-0.5 rounded shrink-0">
-                    Stock
+                    Base $0 def.
                   </span>
                 </div>
                 <div className="text-base sm:text-xl font-black text-amber-300 mt-2 font-mono truncate">
                   -{formatCurrency(financeConsolidatedStats.totalAccountCosts)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 truncate">
-                  Costos adquisición
+                  {selectedMonthAccountHistory.accountsAdded.length} cuentas en el mes
                 </div>
               </div>
 
@@ -3141,7 +3613,7 @@ export default function OwnerDashboard() {
                   -{formatCurrency(financeConsolidatedStats.totalOpExpenses)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 truncate">
-                  Proveedores, servicios
+                  Gastos de {selectedMonthSummary.label}
                 </div>
               </div>
 
@@ -3161,16 +3633,31 @@ export default function OwnerDashboard() {
                 <div className={`text-base sm:text-2xl font-black mt-2 font-mono truncate ${
                   financeConsolidatedStats.realNetProfit >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}>
-                  {financeConsolidatedStats.realNetProfit >= 0 ? "+" : ""}{formatCurrency(financeConsolidatedStats.realNetProfit)}
+                  {financeConsolidatedStats.realNetProfit > 0 ? "+" : ""}{formatCurrency(financeConsolidatedStats.realNetProfit)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 font-medium truncate">
-                  Gastos: {formatCurrency(financeConsolidatedStats.grandTotalExpenses)}
+                  {selectedMonthSummary.isClosed ? "Cierre del mes" : "Balance mensual actual"}
                 </div>
               </div>
             </div>
 
             {/* BARRA DE NAVEGACIÓN DE SUB-PESTAÑAS */}
             <div className="flex items-center gap-2 border-b border-[#2a2a2a] pb-3 mb-6 overflow-x-auto no-scrollbar">
+              <button
+                onClick={() => setFinanceSubTab("historial")}
+                className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+                  financeSubTab === "historial"
+                    ? "bg-[#E50914] text-white shadow-md shadow-red-950/50"
+                    : "bg-[#141414] text-zinc-400 hover:text-white border border-[#2a2a2a]"
+                }`}
+              >
+                <History className="w-4 h-4" />
+                <span>Historial Mes a Mes</span>
+                <span className="text-[10px] font-mono bg-black/40 px-1.5 py-0.5 rounded">
+                  {monthlyFinanceHistory.length} meses
+                </span>
+              </button>
+
               <button
                 onClick={() => setFinanceSubTab("ventas")}
                 className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shrink-0 ${
@@ -3182,7 +3669,7 @@ export default function OwnerDashboard() {
                 <Receipt className="w-4 h-4" />
                 <span>Libro de Ventas</span>
                 <span className="text-[10px] font-mono bg-black/40 px-1.5 py-0.5 rounded">
-                  {sales.length}
+                  {selectedMonthSales.length}
                 </span>
               </button>
 
@@ -3197,7 +3684,7 @@ export default function OwnerDashboard() {
                 <Wallet className="w-4 h-4" />
                 <span>Gastos Operativos</span>
                 <span className="text-[10px] font-mono bg-black/40 px-1.5 py-0.5 rounded">
-                  {expenses.length}
+                  {selectedMonthExpenses.length}
                 </span>
               </button>
 
@@ -3210,12 +3697,270 @@ export default function OwnerDashboard() {
                 }`}
               >
                 <BarChart3 className="w-4 h-4" />
-                <span>Gráfica & Balance</span>
+                <span>Gráfica &amp; Balance</span>
                 <span className="text-[10px] font-mono bg-black/40 px-1.5 py-0.5 rounded text-emerald-400">
-                  {chartPeriod === "anual" ? chartYear : "Mes a mes"}
+                  {chartPeriod === "anual" ? chartYear : "Semanal / Anual"}
                 </span>
               </button>
             </div>
+
+            {/* VISTA 0: HISTORIAL DE CUENTAS Y CIERRE MES A MES */}
+            {financeSubTab === "historial" && (
+              <div className="space-y-6">
+                {/* Tabla Resumen Comparativo Mes a Mes */}
+                <div className="bg-[#141414] border border-[#2a2a2a] rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#262626] flex items-center justify-between flex-wrap gap-2 bg-[#1a1a1a]">
+                    <div>
+                      <h3 className="text-sm font-black text-white flex items-center gap-2">
+                        <Archive className="w-4 h-4 text-[#E50914]" />
+                        <span>Cierres Mensuales (Finanzas Independientes por Mes)</span>
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        Haz clic en cualquier mes para inspeccionar su historial completo de cuentas, ventas y gastos sin mezclar meses.
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-zinc-400 font-mono">
+                      Mes actual: <strong className="text-emerald-400">{formatMonthLabel(currentCalendarMonthKey)}</strong>
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-zinc-300">
+                      <thead className="bg-[#171717] text-zinc-400 uppercase font-bold text-[10px] tracking-wider border-b border-[#262626]">
+                        <tr>
+                          <th className="py-3 px-4">Mes</th>
+                          <th className="py-3 px-4">Estado del Ciclo</th>
+                          <th className="py-3 px-4 text-center">Historial Cuentas / Ventas</th>
+                          <th className="py-3 px-4 text-right text-emerald-400">Ingresos (+)</th>
+                          <th className="py-3 px-4 text-right text-amber-400">Costo Cuentas (-)</th>
+                          <th className="py-3 px-4 text-right text-rose-400">Gastos Op. (-)</th>
+                          <th className="py-3 px-4 text-right text-white">Ganancia Neta</th>
+                          <th className="py-3 px-4 text-right">Consultar</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#222222]">
+                        {monthlyFinanceHistory.map((m) => {
+                          const isSelected = m.monthKey === selectedFinanceMonth;
+                          return (
+                            <tr
+                              key={m.monthKey}
+                              onClick={() => handleSelectFinanceMonth(m.monthKey)}
+                              className={`cursor-pointer transition-colors ${
+                                isSelected ? "bg-[#E50914]/10" : "hover:bg-zinc-800/40"
+                              }`}
+                            >
+                              <td className="py-3 px-4 font-bold text-white whitespace-nowrap">
+                                {m.label}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                {m.isClosed ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-600/60">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    <span>Cerrado</span>
+                                  </span>
+                                ) : m.isBrandNewCleanMonth ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-500/40">
+                                    <Sparkles className="w-2.5 h-2.5" />
+                                    <span>Mes Nuevo ($0)</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-950/70 text-blue-300 border border-blue-500/40">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
+                                    <span>En Curso</span>
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono text-[11px] text-zinc-300 whitespace-nowrap">
+                                {m.accountsAddedCount} cuentas • {m.movementsCount} movs / {m.salesCount} vts
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                                {formatCurrency(m.income)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono text-amber-400 whitespace-nowrap">
+                                -{formatCurrency(m.accountCost)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono text-rose-400 whitespace-nowrap">
+                                -{formatCurrency(m.opExpense)}
+                              </td>
+                              <td className={`py-3 px-4 text-right font-mono font-black whitespace-nowrap ${
+                                m.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                              }`}>
+                                {m.netProfit > 0 ? "+" : ""}{formatCurrency(m.netProfit)}
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-block ${
+                                  isSelected
+                                    ? "bg-[#E50914] text-white"
+                                    : "bg-[#222222] text-zinc-300 hover:text-white"
+                                }`}>
+                                  {isSelected ? "Viendo" : "Ver Mes"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Detalle 1: Historial de Cuentas / Perfiles Vendidos y Asignados en el Mes Seleccionado */}
+                <div className="bg-[#141414] border border-[#2a2a2a] rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#262626] flex items-center justify-between flex-wrap gap-2 bg-[#1a1a1a]">
+                    <div>
+                      <h3 className="text-sm font-black text-white flex items-center gap-2">
+                        <Tv className="w-4 h-4 text-emerald-400" />
+                        <span>Historial de Cuentas y Perfiles Movidos — {selectedMonthSummary.label}</span>
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        Registro detallado de cuentas y perfiles vendidos o asignados únicamente durante {selectedMonthSummary.label}.
+                      </p>
+                    </div>
+                    <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-[#2e2e2e] text-zinc-300">
+                      {selectedMonthAccountHistory.movements.length} movimientos
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-zinc-300">
+                      <thead className="bg-[#171717] text-zinc-400 uppercase font-bold text-[10px] tracking-wider border-b border-[#262626]">
+                        <tr>
+                          <th className="py-3 px-4">Fecha</th>
+                          <th className="py-3 px-4">Plataforma</th>
+                          <th className="py-3 px-4">Correo de Cuenta</th>
+                          <th className="py-3 px-4">Modalidad</th>
+                          <th className="py-3 px-4">Cliente / Revendedor</th>
+                          <th className="py-3 px-4 text-right">Cobrado</th>
+                          <th className="py-3 px-4 text-right">Costo</th>
+                          <th className="py-3 px-4 text-right">Ganancia</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#222222]">
+                        {selectedMonthAccountHistory.movements.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="text-center py-8 px-4 text-zinc-400">
+                              <div className="font-bold text-white mb-1">
+                                {selectedMonthSummary.label} sin ventas ni movimientos registrados ($0.00)
+                              </div>
+                              <div className="text-[11px] text-zinc-500">
+                                Al comenzar un mes nuevo las finanzas abren en cero. Selecciona un mes anterior arriba para ver su historial.
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                          selectedMonthAccountHistory.movements.map((mov) => (
+                            <tr key={mov.id} className="hover:bg-zinc-800/40 transition-colors">
+                              <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+                                {new Date(mov.date).toLocaleDateString()}
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
+                                {mov.platform}
+                              </td>
+                              <td className="py-3 px-4 font-mono text-[11px] text-zinc-200">
+                                {mov.email}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  mov.modeLabel.includes("Perfil")
+                                    ? "bg-indigo-950/70 text-indigo-300 border-indigo-500/40"
+                                    : "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
+                                }`}>
+                                  {mov.modeLabel}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-zinc-200 font-medium">
+                                {mov.counterparty}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-bold text-white whitespace-nowrap">
+                                {formatCurrency(mov.salePrice)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono text-zinc-400 whitespace-nowrap">
+                                {formatCurrency(mov.costPrice)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-black text-emerald-400 whitespace-nowrap">
+                                +{formatCurrency(mov.profit)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Detalle 2: Cuentas Ingresadas al Inventario en el Mes Seleccionado */}
+                <div className="bg-[#141414] border border-[#2a2a2a] rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#262626] flex items-center justify-between flex-wrap gap-2 bg-[#1a1a1a]">
+                    <div>
+                      <h3 className="text-sm font-black text-white flex items-center gap-2">
+                        <Package className="w-4 h-4 text-sky-400" />
+                        <span>Cuentas Ingresadas al Inventario — {selectedMonthSummary.label}</span>
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        Cuentas maestras creadas o importadas durante {selectedMonthSummary.label}.
+                      </p>
+                    </div>
+                    <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-[#2e2e2e] text-zinc-300">
+                      {selectedMonthAccountHistory.accountsAdded.length} cuentas
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-zinc-300">
+                      <thead className="bg-[#171717] text-zinc-400 uppercase font-bold text-[10px] tracking-wider border-b border-[#262626]">
+                        <tr>
+                          <th className="py-3 px-4">Fecha Ingreso</th>
+                          <th className="py-3 px-4">Plataforma</th>
+                          <th className="py-3 px-4">Correo</th>
+                          <th className="py-3 px-4 text-center">Perfiles Ocupados</th>
+                          <th className="py-3 px-4 text-right">Costo Cuenta</th>
+                          <th className="py-3 px-4">Vencimiento</th>
+                          <th className="py-3 px-4">Estado / Revendedor</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#222222]">
+                        {selectedMonthAccountHistory.accountsAdded.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="text-center py-6 text-zinc-500">
+                              No se ingresaron cuentas maestras nuevas en {selectedMonthSummary.label}.
+                            </td>
+                          </tr>
+                        ) : (
+                          selectedMonthAccountHistory.accountsAdded.map((acc) => {
+                            const accStats = getAccountScreenStats(acc);
+                            return (
+                              <tr key={acc.id} className="hover:bg-zinc-800/40 transition-colors">
+                                <td className="py-2.5 px-4 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+                                  {acc.purchaseDate || (acc.importedAt ? acc.importedAt.split("T")[0] : selectedMonthSummary.monthKey)}
+                                </td>
+                                <td className="py-2.5 px-4 font-semibold text-white whitespace-nowrap">
+                                  {acc.platform}
+                                </td>
+                                <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-200">
+                                  {acc.email}
+                                </td>
+                                <td className="py-2.5 px-4 text-center font-mono">
+                                  {accStats.occupiedCount} / {accStats.total}
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-mono text-zinc-300">
+                                  {formatCurrency(Number(acc.monthlyCost ?? 0))}
+                                </td>
+                                <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400 whitespace-nowrap">
+                                  {acc.expirationDate}
+                                </td>
+                                <td className="py-2.5 px-4 text-zinc-300">
+                                  {acc.seller}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* VISTA 1: LIBRO DE VENTAS */}
             {financeSubTab === "ventas" && (
@@ -3303,7 +4048,7 @@ export default function OwnerDashboard() {
                           saleFilterType === "all" ? "bg-[#E50914] text-white shadow-sm" : "text-zinc-400 hover:text-white"
                         }`}
                       >
-                        Todas ({sales.length})
+                        Todas ({selectedMonthSales.length})
                       </button>
                       <button
                         onClick={() => setSaleFilterType("detal")}
@@ -3312,7 +4057,7 @@ export default function OwnerDashboard() {
                         }`}
                       >
                         <Tag className="w-3 h-3" />
-                        <span>Detal ({sales.filter(s => s.type === "detal").length})</span>
+                        <span>Detal ({selectedMonthSales.filter(s => s.type === "detal").length})</span>
                       </button>
                       <button
                         onClick={() => setSaleFilterType("mayor")}
@@ -3321,7 +4066,7 @@ export default function OwnerDashboard() {
                         }`}
                       >
                         <Package className="w-3 h-3" />
-                        <span>Mayor ({sales.filter(s => s.type === "mayor").length})</span>
+                        <span>Mayor ({selectedMonthSales.filter(s => s.type === "mayor").length})</span>
                       </button>
                     </div>
 
@@ -3460,14 +4205,14 @@ export default function OwnerDashboard() {
                         <span>Proveedores Lotes</span>
                       </span>
                       <span className="text-[11px] text-zinc-400 font-mono font-bold">
-                        {expenses.filter(e => e.category === "proveedor").length}
+                        {selectedMonthExpenses.filter(e => e.category === "proveedor").length}
                       </span>
                     </div>
                     <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
-                      {formatCurrency(expenses.filter(e => e.category === "proveedor").reduce((s, e) => s + e.amount, 0))}
+                      {formatCurrency(selectedMonthExpenses.filter(e => e.category === "proveedor").reduce((s, e) => s + e.amount, 0))}
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-0.5">
-                      Compras de cuentas y pantallas
+                      Compras de cuentas y perfiles
                     </div>
                   </div>
 
@@ -3476,14 +4221,14 @@ export default function OwnerDashboard() {
                     <div className="flex items-center justify-between text-xs text-zinc-400">
                       <span className="font-bold uppercase text-[10px] tracking-wider text-purple-400 flex items-center gap-1">
                         <Sparkles className="w-3 h-3" />
-                        <span>Publicidad & Ads</span>
+                        <span>Publicidad &amp; Ads</span>
                       </span>
                       <span className="text-[11px] text-zinc-400 font-mono font-bold">
-                        {expenses.filter(e => e.category === "publicidad").length}
+                        {selectedMonthExpenses.filter(e => e.category === "publicidad").length}
                       </span>
                     </div>
                     <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
-                      {formatCurrency(expenses.filter(e => e.category === "publicidad").reduce((s, e) => s + e.amount, 0))}
+                      {formatCurrency(selectedMonthExpenses.filter(e => e.category === "publicidad").reduce((s, e) => s + e.amount, 0))}
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-0.5">
                       Campañas en redes y grupos
@@ -3495,14 +4240,14 @@ export default function OwnerDashboard() {
                     <div className="flex items-center justify-between text-xs text-zinc-400">
                       <span className="font-bold uppercase text-[10px] tracking-wider text-blue-400 flex items-center gap-1">
                         <Zap className="w-3 h-3" />
-                        <span>Servicios & Hosting</span>
+                        <span>Servicios &amp; Hosting</span>
                       </span>
                       <span className="text-[11px] text-zinc-400 font-mono font-bold">
-                        {expenses.filter(e => e.category === "servicios").length}
+                        {selectedMonthExpenses.filter(e => e.category === "servicios").length}
                       </span>
                     </div>
                     <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
-                      {formatCurrency(expenses.filter(e => e.category === "servicios").reduce((s, e) => s + e.amount, 0))}
+                      {formatCurrency(selectedMonthExpenses.filter(e => e.category === "servicios").reduce((s, e) => s + e.amount, 0))}
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-0.5">
                       Proxies, VPS y herramientas
@@ -3517,14 +4262,14 @@ export default function OwnerDashboard() {
                         <span>Total Operativos</span>
                       </span>
                       <span className="text-[10px] font-mono bg-rose-950 px-1.5 py-0.5 rounded border border-rose-500/40 font-bold">
-                        {expenses.length} reg
+                        {selectedMonthExpenses.length} reg
                       </span>
                     </div>
                     <div className="text-xl sm:text-2xl font-black text-rose-400 mt-1.5 font-mono">
-                      -{formatCurrency(expenses.reduce((s, e) => s + e.amount, 0))}
+                      -{formatCurrency(selectedMonthExpenses.reduce((s, e) => s + e.amount, 0))}
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-0.5 font-medium">
-                      Deducibles de la ganancia
+                      Gastos de {selectedMonthSummary.label}
                     </div>
                   </div>
                 </div>
@@ -3537,7 +4282,7 @@ export default function OwnerDashboard() {
                       onChange={(e) => setExpenseFilterCategory(e.target.value)}
                       className="bg-[#141414] border border-[#2a2a2a] text-xs text-zinc-300 rounded-xl px-3 py-1.5 focus:outline-none focus:border-rose-500"
                     >
-                      <option value="all">Todas las Categorías ({expenses.length})</option>
+                      <option value="all">Todas las Categorías ({selectedMonthExpenses.length})</option>
                       <option value="proveedor">Proveedor de Cuentas</option>
                       <option value="publicidad">Publicidad & Marketing</option>
                       <option value="servicios">Servicios / Hosting</option>
@@ -3998,12 +4743,12 @@ export default function OwnerDashboard() {
                       </div>
                       <div>
                         <div className="text-zinc-500 text-[10px] font-bold uppercase">Costo Base</div>
-                        <div className="font-black text-red-400 mt-0.5">${Number(plat.defaultCost).toFixed(2)}</div>
+                        <div className="font-black text-red-400 mt-0.5">${Number(plat.defaultCost ?? 0).toFixed(2)}</div>
                       </div>
                       <div>
                         <div className="text-zinc-500 text-[10px] font-bold uppercase">Margen Est.</div>
                         <div className="font-black text-emerald-400 mt-0.5">
-                          ${(Number(plat.defaultIncome || 14) - Number(plat.defaultCost || 2)).toFixed(2)}
+                          ${(Number(plat.defaultIncome || 14) - Number(plat.defaultCost ?? 0)).toFixed(2)}
                         </div>
                       </div>
                     </div>
@@ -4114,7 +4859,7 @@ export default function OwnerDashboard() {
                 >
                   <option value="all">Todos los Estados</option>
                   <option value="assigned">Cuentas Vendidas (Revendedor)</option>
-                  <option value="partial">Parciales (Pantallas Libres)</option>
+                  <option value="partial">Parciales (Perfiles Libres)</option>
                   <option value="available">En Stock (Libres)</option>
                   <option value="expiring">Por Vencer / Vencidas</option>
                   <option value="verified">🟢 Verde: Funciona (Verificada)</option>
@@ -4253,7 +4998,7 @@ export default function OwnerDashboard() {
                                 <span>{screenStats.distinctSellers[0]?.sellerName || acc.seller}</span>
                               </span>
                               <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold">
-                                Cuenta Completa
+                                Cuenta
                               </span>
                             </div>
                           ) : screenStats.occupiedCount > 0 ? (
@@ -4280,7 +5025,7 @@ export default function OwnerDashboard() {
                               )}
                               {screenStats.availableCount > 0 && (
                                 <span className="text-[10px] text-emerald-400/90 font-medium block">
-                                  {screenStats.availableCount} {screenStats.availableCount === 1 ? "pantalla libre" : "pantallas libres"}
+                                  {screenStats.availableCount} {screenStats.availableCount === 1 ? "perfil libre" : "perfiles libres"}
                                 </span>
                               )}
                             </div>
@@ -4305,10 +5050,10 @@ export default function OwnerDashboard() {
                               const isTaken = slot.status !== "available";
                               const tooltip =
                                 slot.status === "available"
-                                  ? `Pantalla #${slot.screenNumber}: Disponible`
+                                  ? `Perfil #${slot.screenNumber}: Disponible`
                                   : slot.status === "assigned"
-                                    ? `Pantalla #${slot.screenNumber}: Asignada a ${slot.sellerName || "Revendedor"}`
-                                    : `Pantalla #${slot.screenNumber}: Vendida (${slot.customerName || "Owner"})`;
+                                    ? `Perfil #${slot.screenNumber}: Asignado a ${slot.sellerName || "Revendedor"}`
+                                    : `Perfil #${slot.screenNumber}: Vendido (${slot.customerName || "Owner"})`;
                               return (
                                 <span
                                   key={slot.screenNumber}
@@ -4384,7 +5129,7 @@ export default function OwnerDashboard() {
                             <button
                               onClick={() => handleQuickUnassign(acc)}
                               className="px-2 py-1 text-xs text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/30 rounded-lg transition"
-                              title="Quitar vendedor(es) y dejar pantallas libres en stock"
+                              title="Quitar vendedor(es) y dejar perfiles libres en stock"
                             >
                               Quitar
                             </button>
@@ -4392,10 +5137,10 @@ export default function OwnerDashboard() {
                           <button
                             onClick={() => handleOpenAssignModal(acc, undefined, false, "full")}
                             className="px-2.5 py-1 text-xs text-zinc-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg transition inline-flex items-center gap-1"
-                            title="Asignar la cuenta completa a un revendedor"
+                            title={(screenStats.isFullSellerAccount || acc.sellerId) ? "Reasignar la Cuenta completa a un revendedor" : "Asignar la Cuenta completa a un revendedor"}
                           >
                             <Tv className="w-3 h-3 text-[#E50914]" />
-                            <span>{(screenStats.isFullSellerAccount || acc.sellerId) ? "Reasignar Cuenta" : "Cuenta Completa"}</span>
+                            <span>Cuenta</span>
                           </button>
                           <button
                             onClick={() => handleOpenAssignModal(acc, undefined, false, "screen")}
@@ -4406,12 +5151,12 @@ export default function OwnerDashboard() {
                             }`}
                             title={
                               screenStats.availableCount > 0
-                                ? `Asignar 1 o varias pantallas (${screenStats.availableCount} de ${screenStats.total} disponibles)`
-                                : "Todas las pantallas ya están vendidas o asignadas (clic para ver estado)"
+                                ? `Asignar 1 o varios perfiles (${screenStats.availableCount} de ${screenStats.total} disponibles)`
+                                : "Todos los perfiles ya están vendidos o asignados (clic para ver estado)"
                             }
                           >
                             <Monitor className="w-3 h-3" />
-                            <span>Pantallas ({screenStats.availableCount}/{screenStats.total})</span>
+                            <span>Perfil ({screenStats.availableCount}/{screenStats.total})</span>
                           </button>
                           <button
                             onClick={() => {
@@ -4634,10 +5379,10 @@ export default function OwnerDashboard() {
                           }
                         }}
                         className="px-3.5 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-red-950/60 transition active:scale-95"
-                        title="Asignar una cuenta completa a este revendedor"
+                        title="Asignar una Cuenta completa a este revendedor"
                       >
                         <Tv className="w-3.5 h-3.5" />
-                        <span>+ Cuenta Completa</span>
+                        <span>Cuenta</span>
                       </button>
 
                       <button
@@ -4646,14 +5391,14 @@ export default function OwnerDashboard() {
                           if (availableAcc) {
                             handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "screen");
                           } else {
-                            alert("No hay pantallas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
+                            alert("No hay perfiles libres en stock para asignar. Crea o importa una nueva cuenta primero.");
                           }
                         }}
                         className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-indigo-950/60 transition active:scale-95"
-                        title="Asignar una o varias pantallas disponibles a este revendedor"
+                        title="Asignar 1 o varios perfiles disponibles a este revendedor"
                       >
                         <Monitor className="w-3.5 h-3.5" />
-                        <span>+ Pantalla(s)</span>
+                        <span>Perfil</span>
                       </button>
 
                       <button
@@ -4705,7 +5450,7 @@ export default function OwnerDashboard() {
                           className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-red-950/60"
                         >
                           <Tv className="w-3.5 h-3.5" />
-                          <span>Asignar Cuenta Completa</span>
+                          <span>Cuenta</span>
                         </button>
                         <button
                           onClick={() => {
@@ -4713,13 +5458,13 @@ export default function OwnerDashboard() {
                             if (availableAcc) {
                               handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "screen");
                             } else {
-                              alert("No hay pantallas libres en stock. Crea o importa una nueva cuenta primero.");
+                              alert("No hay perfiles libres en stock. Crea o importa una nueva cuenta primero.");
                             }
                           }}
                           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-indigo-950/60"
                         >
                           <Monitor className="w-3.5 h-3.5" />
-                          <span>Asignar Pantalla(s)</span>
+                          <span>Perfil</span>
                         </button>
                       </div>
                     </div>
@@ -4768,14 +5513,14 @@ export default function OwnerDashboard() {
                                     <Monitor className="w-3 h-3" />
                                     <span>
                                       {sellerScreens.length === 1
-                                        ? `Pantalla #${sellerScreens[0].screenNumber}`
-                                        : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                        ? `Perfil #${sellerScreens[0].screenNumber}`
+                                        : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
                                     </span>
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
                                     <Tv className="w-3 h-3" />
-                                    <span>Cuenta Completa</span>
+                                    <span>Cuenta</span>
                                   </span>
                                 )}
                               </div>
@@ -4844,10 +5589,10 @@ export default function OwnerDashboard() {
                                 <button
                                   onClick={() => handleOpenAssignModal(acc, activeSellerObj.id, false, "full")}
                                   className="px-2 py-1 text-[11px] text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition inline-flex items-center gap-1"
-                                  title="Asignar o reasignar cuenta completa"
+                                  title="Asignar o reasignar Cuenta completa"
                                 >
                                   <Tv className="w-3 h-3" />
-                                  <span>{accStats.isFullSellerAccount ? "Reasignar" : "Completa"}</span>
+                                  <span>Cuenta</span>
                                 </button>
 
                                 <button
@@ -4857,17 +5602,17 @@ export default function OwnerDashboard() {
                                       ? "text-indigo-200 hover:text-white bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40"
                                       : "text-zinc-500 bg-zinc-800/60 border border-zinc-700/50"
                                   }`}
-                                  title="Asignar 1 o varias pantallas disponibles"
+                                  title="Asignar 1 o varios perfiles disponibles"
                                 >
                                   <Monitor className="w-3 h-3" />
-                                  <span>+ Pantallas ({accStats.availableCount})</span>
+                                  <span>Perfil ({accStats.availableCount})</span>
                                 </button>
                               </div>
 
                               <button
                                 onClick={() => handleQuickUnassignFromSeller(acc, activeSellerObj)}
                                 className="px-2 py-1 text-[11px] text-amber-400 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/30 rounded-lg transition"
-                                title={isPerScreenForSeller ? "Liberar la(s) pantalla(s) de este vendedor" : "Quitar cuenta de este vendedor y devolver al stock"}
+                                title={isPerScreenForSeller ? "Liberar el o los perfiles de este vendedor" : "Quitar cuenta de este vendedor y devolver al stock"}
                               >
                                 Quitar
                               </button>
@@ -5567,7 +6312,7 @@ export default function OwnerDashboard() {
                         ...formData,
                         platform: e.target.value,
                         maxProfiles: plat ? plat.defaultProfiles : 5,
-                        monthlyCost: plat ? plat.defaultCost : 2.00,
+                        monthlyCost: plat ? (plat.defaultCost ?? 0) : 0,
                         monthlyIncome: plat ? plat.defaultIncome : 14.00
                       });
                     }}
@@ -5771,7 +6516,7 @@ export default function OwnerDashboard() {
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
                             <Monitor className="w-3.5 h-3.5 text-[#E50914]" />
-                            <span>Estado de Pantallas ({maxProf - occupiedTotal} libres / {maxProf})</span>
+                            <span>Estado de Perfiles ({maxProf - occupiedTotal} libres / {maxProf})</span>
                           </span>
                           <span className="text-[10px] text-zinc-500">Clic para marcar/liberar</span>
                         </div>
@@ -5786,10 +6531,10 @@ export default function OwnerDashboard() {
                                 onClick={() => handleToggleSlot(slot.screenNumber)}
                                 title={
                                   slot.status === "available"
-                                    ? `Pantalla #${slot.screenNumber} disponible — clic para marcar vendida (Owner)`
+                                    ? `Perfil #${slot.screenNumber} disponible — clic para marcar vendido (Owner)`
                                     : isAssigned
-                                      ? `Pantalla #${slot.screenNumber} asignada a ${slot.sellerName || "Revendedor"} — clic para liberar`
-                                      : `Pantalla #${slot.screenNumber} vendida (Owner) — clic para liberar`
+                                      ? `Perfil #${slot.screenNumber} asignado a ${slot.sellerName || "Revendedor"} — clic para liberar`
+                                      : `Perfil #${slot.screenNumber} vendido (Owner) — clic para liberar`
                                 }
                                 className={`p-2 rounded-lg border text-center transition flex flex-col items-center justify-center gap-0.5 ${
                                   slot.status === "available"
@@ -5813,7 +6558,7 @@ export default function OwnerDashboard() {
                         </div>
                         {hasAssignedSellers && (
                           <p className="text-[10px] text-zinc-500 mt-1.5">
-                            Las pantallas en gris ya están vendidas o asignadas; haz clic sobre una pantalla ocupada si deseas liberarla a stock.
+                            Los perfiles en gris ya están vendidos o asignados; haz clic sobre un perfil ocupado si deseas liberarlo a stock.
                           </p>
                         )}
                       </div>
@@ -5909,7 +6654,7 @@ export default function OwnerDashboard() {
                     </select>
                     {formData.assignmentType === "screens" && (
                       <p className="text-[10px] text-indigo-400 mt-1">
-                        Cuenta asignada por pantallas individuales. Libera o edita las pantallas arriba o desde &quot;Asignar&quot;.
+                        Cuenta asignada por perfiles individuales. Libera o edita los perfiles arriba o desde &quot;Perfil&quot;.
                       </p>
                     )}
                   </div>
@@ -6024,7 +6769,7 @@ export default function OwnerDashboard() {
                 </div>
               )}
 
-              {/* Selector de modalidad: Cuenta Completa vs Una o Varias Pantallas */}
+              {/* Selector de modalidad: Cuenta vs Perfil */}
               <div className="mb-5">
                 <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2">
                   Modalidad de Asignación
@@ -6049,9 +6794,9 @@ export default function OwnerDashboard() {
                   >
                     <Tv className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "full" && canAssignFull ? "text-[#E50914]" : "text-zinc-500"}`} />
                     <div>
-                      <div className="font-bold text-xs">Cuenta Completa</div>
+                      <div className="font-bold text-xs">Cuenta</div>
                       <div className="text-[10px] text-zinc-500">
-                        Todas las {modalStats.total} pantallas
+                        Completa ({modalStats.total} perfiles)
                       </div>
                     </div>
                   </button>
@@ -6077,7 +6822,7 @@ export default function OwnerDashboard() {
                   >
                     <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "screen" ? "text-indigo-400" : "text-zinc-500"}`} />
                     <div>
-                      <div className="font-bold text-xs">1 o Varias Pantallas</div>
+                      <div className="font-bold text-xs">Perfil</div>
                       <div className="text-[10px] text-zinc-500">
                         {modalStats.availableCount} de {modalStats.total} disponibles
                       </div>
@@ -6086,12 +6831,12 @@ export default function OwnerDashboard() {
                 </div>
               </div>
 
-              {/* Selección de una o varias pantallas cuando assignMode === "screen" */}
+              {/* Selección de uno o varios perfiles cuando assignMode === "screen" */}
               {assignMode === "screen" && (
                 <div className="mb-5 p-3.5 rounded-xl bg-[#121212] border border-[#2a2a2a]">
                   <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
                     <label className="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider">
-                      Selecciona 1 o Varias Pantallas
+                      Selecciona 1 o Varios Perfiles
                     </label>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] text-zinc-400 font-mono">
@@ -6107,7 +6852,7 @@ export default function OwnerDashboard() {
                           }}
                           className="text-[10px] px-2 py-0.5 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/40 font-semibold transition"
                         >
-                          {sortedSelectedScreens.length === modalStats.availableCount ? "Limpiar" : "Todas libres"}
+                          {sortedSelectedScreens.length === modalStats.availableCount ? "Limpiar" : "Todos libres"}
                         </button>
                       )}
                     </div>
@@ -6128,17 +6873,17 @@ export default function OwnerDashboard() {
                             key={slot.screenNumber}
                             type="button"
                             disabled
-                            title={`Pantalla #${slot.screenNumber} ya vendida (${takenReason})`}
+                            title={`Perfil #${slot.screenNumber} ya vendido (${takenReason})`}
                             className="p-2.5 rounded-xl border bg-zinc-800/75 border-zinc-700/60 text-zinc-500 opacity-65 cursor-not-allowed text-left flex flex-col gap-0.5"
                           >
                             <div className="flex items-center justify-between w-full">
                               <span className="font-mono font-bold text-xs text-zinc-400">
-                                Pantalla #{slot.screenNumber}
+                                Perfil #{slot.screenNumber}
                               </span>
                               <Lock className="w-3 h-3 text-zinc-500 shrink-0" />
                             </div>
                             <span className="text-[10px] text-zinc-500 truncate w-full">
-                              Vendida ({takenReason})
+                              Vendido ({takenReason})
                             </span>
                           </button>
                         );
@@ -6163,12 +6908,12 @@ export default function OwnerDashboard() {
                         >
                           <div className="flex items-center justify-between w-full">
                             <span className="font-mono font-bold text-xs">
-                              Pantalla #{slot.screenNumber}
+                              Perfil #{slot.screenNumber}
                             </span>
                             {isSelected && <Check className="w-3.5 h-3.5 text-indigo-400 shrink-0" />}
                           </div>
                           <span className={`text-[10px] font-semibold ${isSelected ? "text-indigo-300" : "text-emerald-400"}`}>
-                            {isSelected ? "Seleccionada" : "Disponible"}
+                            {isSelected ? "Seleccionado" : "Disponible"}
                           </span>
                         </button>
                       );
@@ -6177,7 +6922,7 @@ export default function OwnerDashboard() {
 
                   {modalStats.availableCount === 0 && (
                     <div className="mt-2.5 p-2 rounded-lg bg-amber-950/40 border border-amber-500/30 text-[11px] text-amber-300">
-                      Todas las pantallas de esta cuenta ya están vendidas o asignadas (marcadas en gris).
+                      Todos los perfiles de esta cuenta ya están vendidos o asignados (marcados en gris).
                     </div>
                   )}
                 </div>
@@ -6238,7 +6983,7 @@ export default function OwnerDashboard() {
                 <div className="mb-4">
                   <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
                     {assignMode === "screen" && sortedSelectedScreens.length > 1
-                      ? `Precio Total Cobrado al Revendedor ($ por ${sortedSelectedScreens.length} pantallas)`
+                      ? `Precio Total Cobrado al Revendedor ($ por ${sortedSelectedScreens.length} perfiles)`
                       : "Precio Cobrado al Revendedor ($)"}
                   </label>
                   <input
@@ -6259,8 +7004,8 @@ export default function OwnerDashboard() {
                 <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
                   {assignMode === "screen"
-                    ? `Al confirmar, ${sortedSelectedScreens.length === 1 ? "la pantalla seleccionada" : `las ${sortedSelectedScreens.length} pantallas seleccionadas`} quedará${sortedSelectedScreens.length === 1 ? "" : "n"} asignada${sortedSelectedScreens.length === 1 ? "" : "s"} a este revendedor y pasará${sortedSelectedScreens.length === 1 ? "" : "n"} a aparecer en gris. Las demás pantallas libres seguirán disponibles.`
-                    : "Al seleccionar un revendedor y confirmar, la cuenta completa pasará a estado Vendida y se registrará automáticamente en el Libro de Ventas."}
+                    ? `Al confirmar, ${sortedSelectedScreens.length === 1 ? "el perfil seleccionado" : `los ${sortedSelectedScreens.length} perfiles seleccionados`} quedará${sortedSelectedScreens.length === 1 ? "" : "n"} asignado${sortedSelectedScreens.length === 1 ? "" : "s"} a este revendedor y pasará${sortedSelectedScreens.length === 1 ? "" : "n"} a aparecer en gris. Los demás perfiles libres seguirán disponibles.`
+                    : "Al seleccionar un revendedor y confirmar, la Cuenta completa pasará a estado Vendida y se registrará automáticamente en Finanzas."}
                 </span>
               </div>
 
@@ -6286,11 +7031,11 @@ export default function OwnerDashboard() {
                 >
                   {assignMode === "screen"
                     ? (sortedSelectedScreens.length === 0
-                        ? "Selecciona 1 o más Pantallas"
+                        ? "Selecciona 1 o más Perfiles"
                         : sortedSelectedScreens.length === 1
-                          ? `Asignar Pantalla #${sortedSelectedScreens[0]}`
-                          : `Asignar ${sortedSelectedScreens.length} Pantallas (${sortedSelectedScreens.map(n => `#${n}`).join(", ")})`)
-                    : (selectedSellerToAssign ? "Asignar Cuenta Completa" : "Devolver a Stock Libre")}
+                          ? `Asignar Perfil #${sortedSelectedScreens[0]}`
+                          : `Asignar ${sortedSelectedScreens.length} Perfiles (${sortedSelectedScreens.map(n => `#${n}`).join(", ")})`)
+                    : (selectedSellerToAssign ? "Asignar Cuenta" : "Devolver a Stock Libre")}
                 </button>
               </div>
             </div>
@@ -6882,7 +7627,7 @@ export default function OwnerDashboard() {
                       onClick={() => {
                         const plat = catalogPlatforms.find(p => p.name === saleForm.platform);
                         const newSalePrice = plat?.retailPrice || plat?.price || 3.5;
-                        const newCost = Number(saleForm.costPrice) || 2.0;
+                        const newCost = Number(saleForm.costPrice ?? 0);
                         setSaleForm({
                           ...saleForm,
                           type: "detal",
@@ -6906,7 +7651,7 @@ export default function OwnerDashboard() {
                       onClick={() => {
                         const plat = catalogPlatforms.find(p => p.name === saleForm.platform);
                         const newSalePrice = plat?.wholesalePrice || ((plat?.price || 3.5) * 0.8);
-                        const newCost = Number(saleForm.costPrice) || 2.0;
+                        const newCost = Number(saleForm.costPrice ?? 0);
                         setSaleForm({
                           ...saleForm,
                           type: "mayor",
@@ -6962,7 +7707,7 @@ export default function OwnerDashboard() {
                       onChange={(e) => {
                         const platName = e.target.value;
                         const plat = catalogPlatforms.find(p => p.name === platName);
-                        const defCost = plat?.defaultCost || 2.0;
+                        const defCost = plat?.defaultCost ?? 0;
                         const defPrice = saleForm.type === "mayor"
                           ? (plat?.wholesalePrice || 2.5)
                           : (plat?.retailPrice || plat?.price || 3.5);
@@ -6994,7 +7739,7 @@ export default function OwnerDashboard() {
                           const acc = accounts.find(a => a.id === val);
                           if (acc) {
                             const plat = catalogPlatforms.find(p => p.name === acc.platform);
-                            const cost = acc.monthlyCost || plat?.defaultCost || 2.0;
+                            const cost = acc.monthlyCost ?? plat?.defaultCost ?? 0;
                             const price = saleForm.type === "mayor"
                               ? (plat?.wholesalePrice || 2.5)
                               : (plat?.retailPrice || plat?.price || 3.5);
@@ -7039,7 +7784,7 @@ export default function OwnerDashboard() {
                       <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
                           <Monitor className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Pantalla a Vender ({linkedStats.availableCount}/{linkedStats.total} disponibles)</span>
+                          <span>Perfil a Vender ({linkedStats.availableCount}/{linkedStats.total} disponibles)</span>
                         </span>
                       </div>
                       <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
@@ -7053,7 +7798,7 @@ export default function OwnerDashboard() {
                                 key={slot.screenNumber}
                                 type="button"
                                 disabled
-                                title={`Pantalla #${slot.screenNumber} ya vendida (${takenBy})`}
+                                title={`Perfil #${slot.screenNumber} ya vendido (${takenBy})`}
                                 className="p-2 rounded-lg border bg-zinc-800/75 border-zinc-700/60 text-zinc-500 opacity-65 cursor-not-allowed text-center flex flex-col items-center gap-0.5"
                               >
                                 <span className="font-mono font-bold text-[11px]">P{slot.screenNumber}</span>
@@ -7080,7 +7825,7 @@ export default function OwnerDashboard() {
                       </div>
                       {linkedStats.availableCount === 0 && (
                         <p className="text-[10px] text-amber-400 mt-1.5">
-                          Todas las pantallas de esta cuenta ya están ocupadas (en gris); se registrará la venta solo en el libro.
+                          Todos los perfiles de esta cuenta ya están ocupados (en gris); se registrará la venta solo en el libro.
                         </p>
                       )}
                     </div>

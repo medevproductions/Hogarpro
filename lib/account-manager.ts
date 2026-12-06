@@ -9,7 +9,11 @@ import {
   saveUsersBatchToFirestore,
   deleteUserFromFirestore,
   getSalesFromFirestore,
-  saveSaleToFirestore
+  saveSaleToFirestore,
+  deleteSaleFromFirestore,
+  getExpensesFromFirestore,
+  saveExpenseToFirestore,
+  deleteExpenseFromFirestore
 } from "./firebase/firestore-service";
 import { cleanAccountEmail } from "./security";
 
@@ -53,6 +57,8 @@ export interface StoredStreamingAccount {
   customerName?: string; // cliente o a quién se le vendió (opcional)
   importBatchId?: string; // identificador único del lote importado
   importedAt?: string; // fecha ISO de cuando se importó
+  purchaseDate?: string; // YYYY-MM-DD de compra / ingreso
+  createdAt?: string; // fecha ISO de creación
   assignmentType?: "full" | "screens"; // "full" = cuenta completa, "screens" = asignación individual por pantallas
   screens?: ScreenSlot[]; // detalle individual de cada pantalla (1..maxProfiles)
   updated_at?: string; // marca de tiempo ISO de la última modificación
@@ -143,6 +149,91 @@ const STORAGE_KEY_SALES = "streamhub_sales_records";
 const STORAGE_KEY_EXPENSES = "streamhub_expense_records";
 const STORAGE_KEY_REMINDERS = "streamhub_calendar_reminders";
 const STORAGE_KEY_DELETED_ACCOUNTS = "streamhub_deleted_account_ids";
+const STORAGE_KEY_DELETED_SALES = "streamhub_deleted_sale_ids";
+const STORAGE_KEY_DELETED_EXPENSES = "streamhub_deleted_expense_ids";
+const STORAGE_KEY_MONTHLY_CLOSURES = "streamhub_monthly_closures";
+const STORAGE_KEY_LAST_FINANCE_MONTH = "streamhub_last_finance_month";
+const FLAG_DEFAULT_COST_ZERO = "streamhub_default_cost_zero_v1";
+const FLAG_CLEAN_DEMO_FINANCES = "streamhub_clean_demo_finances_v1";
+
+export interface MonthlyFinanceClosure {
+  monthKey: string; // YYYY-MM
+  closedAt: string; // ISO
+  totalRevenue: number;
+  accountCost: number;
+  opExpenses: number;
+  netProfit: number;
+  salesCount: number;
+  accountsCount: number;
+  autoClosed?: boolean;
+}
+
+export function getCurrentMonthKey(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function getPreviousMonthKey(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = Number(mStr) || 1;
+  const d = new Date(y, m - 2, 1);
+  return getCurrentMonthKey(d);
+}
+
+export function extractMonthKey(dateInput?: string): string | null {
+  if (!dateInput || typeof dateInput !== "string") return null;
+  const trimmed = dateInput.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed.slice(0, 7);
+  }
+  if (/^\d{4}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return getCurrentMonthKey(parsed);
+  }
+  const prefix = trimmed.match(/^(\d{4}-\d{2})/);
+  return prefix ? prefix[1] : null;
+}
+
+export function extractAccountTimestampIso(acc: {
+  purchaseDate?: string;
+  createdAt?: string;
+  importedAt?: string;
+  updated_at?: string;
+  id?: string;
+}): string | null {
+  if (acc.purchaseDate && acc.purchaseDate !== "2026-08-01" && /^\d{4}-\d{2}-\d{2}/.test(acc.purchaseDate)) {
+    return acc.purchaseDate;
+  }
+  if (acc.createdAt) return acc.createdAt;
+  if (acc.importedAt) return acc.importedAt;
+  if (acc.id) {
+    const m = acc.id.match(/^acc-(?:imp-)?(\d{13})/);
+    if (m) {
+      const ts = Number(m[1]);
+      if (!isNaN(ts) && ts > 1600000000000) {
+        return new Date(ts).toISOString();
+      }
+    }
+  }
+  if (acc.updated_at) return acc.updated_at;
+  return null;
+}
+
+export function formatMonthLabel(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr) - 1;
+  const names = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+  ];
+  if (!y || m < 0 || m > 11) return monthKey;
+  return `${names[m]} ${y}`;
+}
 
 export function getDeletedAccountIds(): Set<string> {
   if (typeof window === "undefined") return new Set();
@@ -172,10 +263,10 @@ export const DEFAULT_PLATFORMS: CatalogPlatform[] = [
     name: "Netflix Premium 4K", 
     color: "text-red-500 bg-red-950/40 border-red-500/30", 
     defaultProfiles: 5, 
-    defaultCost: 2.00, 
+    defaultCost: 0, 
     defaultIncome: 15.00,
     price: 3.50,
-    category: "4K HDR • 1 Pantalla",
+    category: "4K HDR • 1 Perfil",
     stock: 14,
     badge: "Más Vendido",
     features: [
@@ -192,16 +283,33 @@ export function getCatalogPlatforms(): CatalogPlatform[] {
   const stored = localStorage.getItem(STORAGE_KEY_CATALOG);
   if (!stored) {
     localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(DEFAULT_PLATFORMS));
+    localStorage.setItem(FLAG_DEFAULT_COST_ZERO, "1");
     return DEFAULT_PLATFORMS;
   }
   try {
     const parsed = JSON.parse(stored);
-    const onlyNetflix = Array.isArray(parsed) 
+    const onlyNetflix: CatalogPlatform[] = Array.isArray(parsed) 
       ? parsed.filter((p: CatalogPlatform) => (p.name || "").toLowerCase().includes("netflix") || (p.id || "").includes("netflix"))
       : [];
     if (onlyNetflix.length === 0) {
       localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(DEFAULT_PLATFORMS));
+      localStorage.setItem(FLAG_DEFAULT_COST_ZERO, "1");
       return DEFAULT_PLATFORMS;
+    }
+    if (!localStorage.getItem(FLAG_DEFAULT_COST_ZERO)) {
+      let changed = false;
+      const migrated = onlyNetflix.map((p) => {
+        if (p.id === "plat-netflix" && Number(p.defaultCost) === 2) {
+          changed = true;
+          return { ...p, defaultCost: 0 };
+        }
+        return p;
+      });
+      localStorage.setItem(FLAG_DEFAULT_COST_ZERO, "1");
+      if (changed) {
+        localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(migrated));
+        return migrated;
+      }
     }
     return onlyNetflix;
   } catch {
@@ -865,65 +973,66 @@ export function syncAccountSummaryFromScreens(
   };
 }
 
-export const DEFAULT_SALES: SaleRecord[] = [
-  {
-    id: "sale-101",
-    date: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    type: "detal",
-    platform: "Netflix Premium 4K",
-    accountEmail: "netflix.4k.master@hogarpro.com",
-    customerName: "Carlos Gómez (WhatsApp)",
-    customerContact: "+57 300 123 4567",
-    paymentMethod: "nequi",
-    costPrice: 2.0,
-    salePrice: 4.5,
-    profit: 2.5,
-    notes: "Perfil 1 con PIN asignado",
-    isPhysicalSale: false
-  },
-  {
-    id: "sale-102",
-    date: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
-    type: "detal",
-    platform: "Netflix Premium 4K",
-    accountEmail: "netflix.family.plus@hogarpro.com",
-    customerName: "Mateo Pérez (En Persona)",
-    customerContact: "Entregado en persona",
-    paymentMethod: "efectivo",
-    costPrice: 2.0,
-    salePrice: 4.5,
-    profit: 2.5,
-    notes: "Pago en efectivo en mano",
-    isPhysicalSale: true
-  },
-  {
-    id: "sale-103",
-    date: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-    type: "mayor",
-    platform: "Netflix Premium 4K",
-    accountEmail: "netflix.mayorista.latam@hogarpro.com",
-    customerName: "Andrés Mayorista (Revendedor)",
-    customerContact: "+57 312 987 6543",
-    paymentMethod: "transferencia",
-    costPrice: 5.0,
-    salePrice: 10.0,
-    profit: 5.0,
-    notes: "Lote de cuentas al mayor",
-    isPhysicalSale: false
+export const DEFAULT_SALES: SaleRecord[] = [];
+
+function getDeletedIdsByKey(storageKey: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
   }
-];
+}
+
+function recordDeletedIdByKey(storageKey: string, id: string) {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    const ids = getDeletedIdsByKey(storageKey);
+    ids.add(id);
+    localStorage.setItem(storageKey, JSON.stringify(Array.from(ids).slice(-500)));
+  } catch {}
+}
+
+function isLegacyDemoSale(s: SaleRecord): boolean {
+  return (
+    (s.id === "sale-101" || s.id === "sale-102" || s.id === "sale-103") &&
+    typeof s.accountEmail === "string" &&
+    s.accountEmail.endsWith("@hogarpro.com")
+  );
+}
+
+function isLegacyDemoExpense(e: ExpenseRecord): boolean {
+  return (
+    (e.id === "exp-1" || e.id === "exp-2" || e.id === "exp-3") &&
+    (e.supplier === "MegaStream Supplier" ||
+      e.title === "Campaña publicitaria en redes (Facebook / WhatsApp)" ||
+      e.title === "Servidor proxy y pasarela de webhooks")
+  );
+}
 
 export function getStoredSales(): SaleRecord[] {
-  if (typeof window === "undefined") return DEFAULT_SALES;
+  if (typeof window === "undefined") return [];
   const stored = localStorage.getItem(STORAGE_KEY_SALES);
   if (!stored) {
-    localStorage.setItem(STORAGE_KEY_SALES, JSON.stringify(DEFAULT_SALES));
-    return DEFAULT_SALES;
+    localStorage.setItem(STORAGE_KEY_SALES, JSON.stringify([]));
+    return [];
   }
   try {
-    return JSON.parse(stored);
+    const parsed: SaleRecord[] = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    if (!localStorage.getItem(FLAG_CLEAN_DEMO_FINANCES)) {
+      const cleaned = parsed.filter((s) => !isLegacyDemoSale(s));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEY_SALES, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return DEFAULT_SALES;
+    return [];
   }
 }
 
@@ -934,48 +1043,70 @@ export function saveStoredSales(sales: SaleRecord[]) {
   }
 }
 
-export const DEFAULT_EXPENSES: ExpenseRecord[] = [
-  {
-    id: "exp-1",
-    date: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString().split("T")[0],
-    title: "Compra lote cuentas Netflix a proveedor",
-    category: "proveedor",
-    amount: 25.0,
-    paymentMethod: "binance",
-    supplier: "MegaStream Supplier",
-    notes: "Lote de 15 cuentas con garantía 30 días"
-  },
-  {
-    id: "exp-2",
-    date: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().split("T")[0],
-    title: "Campaña publicitaria en redes (Facebook / WhatsApp)",
-    category: "publicidad",
-    amount: 12.0,
-    paymentMethod: "nequi",
-    notes: "Anuncios dirigidos a venta de combos"
-  },
-  {
-    id: "exp-3",
-    date: new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString().split("T")[0],
-    title: "Servidor proxy y pasarela de webhooks",
-    category: "servicios",
-    amount: 8.5,
-    paymentMethod: "transferencia",
-    notes: "Renovación mensual de infraestructura"
+export function persistNewSale(sale: SaleRecord, nextAllSales: SaleRecord[]) {
+  saveStoredSales(nextAllSales);
+  saveSaleToFirestore(sale).catch((err) => {
+    console.warn("[CLOUD] Error guardando venta en Firestore:", err);
+  });
+}
+
+export function deleteStoredSaleRecord(saleId: string, nextAllSales: SaleRecord[]) {
+  recordDeletedIdByKey(STORAGE_KEY_DELETED_SALES, saleId);
+  saveStoredSales(nextAllSales);
+  deleteSaleFromFirestore(saleId).catch((err) => {
+    console.warn("[CLOUD] Error eliminando venta de Firestore:", err);
+  });
+}
+
+export async function syncSalesFromCloud(): Promise<SaleRecord[]> {
+  if (typeof window === "undefined") return [];
+  const local = getStoredSales();
+  try {
+    const cloud = await getSalesFromFirestore();
+    if (!cloud || cloud.length === 0) return local;
+    const deletedIds = getDeletedIdsByKey(STORAGE_KEY_DELETED_SALES);
+    const mergedMap = new Map<string, SaleRecord>();
+    local.forEach((s) => mergedMap.set(s.id, s));
+    cloud.forEach((c) => {
+      if (!c?.id || deletedIds.has(c.id)) return;
+      if (!mergedMap.has(c.id)) {
+        mergedMap.set(c.id, c);
+      }
+    });
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    localStorage.setItem(STORAGE_KEY_SALES, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return local;
   }
-];
+}
+
+export const DEFAULT_EXPENSES: ExpenseRecord[] = [];
 
 export function getStoredExpenses(): ExpenseRecord[] {
-  if (typeof window === "undefined") return DEFAULT_EXPENSES;
+  if (typeof window === "undefined") return [];
   const stored = localStorage.getItem(STORAGE_KEY_EXPENSES);
   if (!stored) {
-    localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(DEFAULT_EXPENSES));
-    return DEFAULT_EXPENSES;
+    localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify([]));
+    localStorage.setItem(FLAG_CLEAN_DEMO_FINANCES, "1");
+    return [];
   }
   try {
-    return JSON.parse(stored);
+    const parsed: ExpenseRecord[] = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    if (!localStorage.getItem(FLAG_CLEAN_DEMO_FINANCES)) {
+      const cleaned = parsed.filter((e) => !isLegacyDemoExpense(e));
+      localStorage.setItem(FLAG_CLEAN_DEMO_FINANCES, "1");
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return DEFAULT_EXPENSES;
+    return [];
   }
 }
 
@@ -983,6 +1114,79 @@ export function saveStoredExpenses(expenses: ExpenseRecord[]) {
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(expenses));
     window.dispatchEvent(new Event("streamhub_expenses_updated"));
+  }
+}
+
+export function persistSingleExpense(expense: ExpenseRecord, nextAllExpenses: ExpenseRecord[]) {
+  saveStoredExpenses(nextAllExpenses);
+  saveExpenseToFirestore(expense).catch((err) => {
+    console.warn("[CLOUD] Error guardando gasto en Firestore:", err);
+  });
+}
+
+export function deleteStoredExpenseRecord(expenseId: string, nextAllExpenses: ExpenseRecord[]) {
+  recordDeletedIdByKey(STORAGE_KEY_DELETED_EXPENSES, expenseId);
+  saveStoredExpenses(nextAllExpenses);
+  deleteExpenseFromFirestore(expenseId).catch((err) => {
+    console.warn("[CLOUD] Error eliminando gasto de Firestore:", err);
+  });
+}
+
+export async function syncExpensesFromCloud(): Promise<ExpenseRecord[]> {
+  if (typeof window === "undefined") return [];
+  const local = getStoredExpenses();
+  try {
+    const cloud = await getExpensesFromFirestore();
+    if (!cloud || cloud.length === 0) return local;
+    const deletedIds = getDeletedIdsByKey(STORAGE_KEY_DELETED_EXPENSES);
+    const mergedMap = new Map<string, ExpenseRecord>();
+    local.forEach((e) => mergedMap.set(e.id, e));
+    cloud.forEach((c) => {
+      if (!c?.id || deletedIds.has(c.id)) return;
+      if (!mergedMap.has(c.id)) {
+        mergedMap.set(c.id, c);
+      }
+    });
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
+export function getStoredMonthlyClosures(): MonthlyFinanceClosure[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MONTHLY_CLOSURES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredMonthlyClosures(closures: MonthlyFinanceClosure[]) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_KEY_MONTHLY_CLOSURES, JSON.stringify(closures));
+  }
+}
+
+export function getLastSeenFinanceMonth(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(STORAGE_KEY_LAST_FINANCE_MONTH);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastSeenFinanceMonth(monthKey: string) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_KEY_LAST_FINANCE_MONTH, monthKey);
   }
 }
 
