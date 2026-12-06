@@ -45,6 +45,9 @@ export default function CodePortalClient({
   const [copied, setCopied] = useState(false);
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [currentUser, setCurrentUserState] = useState<SystemUser | null>(null);
+  const requestGenRef = React.useRef(0);
+  const abortRef = React.useRef<AbortController | null>(null);
+  const ignoreCodeRef = React.useRef<string>("");
 
   useEffect(() => {
     setCurrentUserState(getCurrentUser());
@@ -84,24 +87,42 @@ export default function CodePortalClient({
     if (!isWaiting || !email) return;
 
     const cleanEmail = email.toLowerCase().trim();
+    const myGen = ++requestGenRef.current;
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     let isMounted = true;
     let inFlight = false;
 
     const checkCode = async () => {
-      if (inFlight) return;
+      if (inFlight || controller.signal.aborted || requestGenRef.current !== myGen) return;
       inFlight = true;
       try {
         const token = getSessionToken();
+        const params = new URLSearchParams({
+          email: cleanEmail,
+          service: platform,
+          actionType,
+          auth: token || "",
+          t: String(Date.now())
+        });
+        if (ignoreCodeRef.current) {
+          params.set("ignoreCode", ignoreCodeRef.current);
+        }
         const res = await fetch(
-          `/api/codes/check?email=${encodeURIComponent(cleanEmail)}&service=${encodeURIComponent(platform)}&actionType=${encodeURIComponent(actionType)}&auth=${encodeURIComponent(token || "")}&t=${Date.now()}`,
+          `/api/codes/check?${params.toString()}`,
           {
             headers: token ? { "Authorization": `Bearer ${token}` } : {},
-            credentials: "include"
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal
           }
         );
-        if (res.ok) {
+        if (res.ok && !controller.signal.aborted && requestGenRef.current === myGen) {
           const json = await res.json();
-          if (json.success && json.code && isMounted) {
+          const returnedEmail = json?.email ? String(json.email).toLowerCase().trim() : cleanEmail;
+          if (json.success && json.code && returnedEmail === cleanEmail && isMounted) {
             const clean = cleanCodeDisplay(json.code);
             if (clean) {
               setReceivedCode(clean);
@@ -124,7 +145,7 @@ export default function CodePortalClient({
       attempts++;
       if (attempts >= maxAttempts) {
         clearInterval(interval);
-        if (isMounted) setIsWaiting(false);
+        if (isMounted && requestGenRef.current === myGen) setIsWaiting(false);
         return;
       }
       checkCode();
@@ -132,6 +153,7 @@ export default function CodePortalClient({
 
     return () => {
       isMounted = false;
+      controller.abort();
       clearInterval(interval);
     };
   }, [isWaiting, email, actionType, platform]);
@@ -141,6 +163,10 @@ export default function CodePortalClient({
     const trimmed = raw.trim();
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
       return trimmed;
+    }
+    const match6 = trimmed.match(/\b([0-9]{6})\b/);
+    if (match6 && match6[1]) {
+      return match6[1];
     }
     const match4 = trimmed.match(/\b([0-9]{4})\b/);
     if (match4 && match4[1]) {
@@ -168,31 +194,10 @@ export default function CodePortalClient({
       return;
     }
 
-    setIsWaiting(true);
+    ignoreCodeRef.current = receivedCode ? receivedCode.trim() : "";
     setReceivedCode(null);
     setCopied(false);
-
-    try {
-      const token = getSessionToken();
-      fetch(
-        `/api/codes/check?email=${encodeURIComponent(cleanEmail)}&service=${encodeURIComponent(platform)}&actionType=${encodeURIComponent(actionType)}&auth=${encodeURIComponent(token || "")}&t=${Date.now()}`,
-        {
-          headers: token ? { "Authorization": `Bearer ${token}` } : {},
-          credentials: "include"
-        }
-      )
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.success && data.code) {
-            const clean = cleanCodeDisplay(data.code);
-            if (clean) {
-              setReceivedCode(clean);
-              setIsWaiting(false);
-            }
-          }
-        })
-        .catch(() => {});
-    } catch (err) {}
+    setIsWaiting(true);
 
     try {
       await createPendingCodeRequestFirestore({
@@ -310,7 +315,15 @@ export default function CodePortalClient({
                     required
                     placeholder="ej: usuario@gmail.com"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      requestGenRef.current += 1;
+                      if (abortRef.current) abortRef.current.abort();
+                      ignoreCodeRef.current = "";
+                      setIsWaiting(false);
+                      setReceivedCode(null);
+                      setAuthError(null);
+                      setEmail(e.target.value);
+                    }}
                     className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-sans"
                   />
                 </div>

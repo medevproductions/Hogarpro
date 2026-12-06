@@ -279,8 +279,9 @@ export default function OwnerDashboard() {
   const [assigningAccount, setAssigningAccount] = useState<StreamingAccount | null>(null);
   const [selectedSellerToAssign, setSelectedSellerToAssign] = useState<string>("");
   const [assignMode, setAssignMode] = useState<"full" | "screen">("full");
-  const [selectedScreenNumber, setSelectedScreenNumber] = useState<number | null>(null);
+  const [selectedScreenNumbers, setSelectedScreenNumbers] = useState<number[]>([]);
   const [assignSalePrice, setAssignSalePrice] = useState<number>(3.0);
+  const [assignPriceManuallyEdited, setAssignPriceManuallyEdited] = useState<boolean>(false);
   const [allowAccountSwitchInAssign, setAllowAccountSwitchInAssign] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({});
 
@@ -1569,10 +1570,11 @@ export default function OwnerDashboard() {
   };
 
   // Helper para calcular el precio por defecto en el modal de asignación
-  const getDefaultAssignPrice = (acc: StreamingAccount, mode: "full" | "screen") => {
+  const getDefaultAssignPrice = (acc: StreamingAccount, mode: "full" | "screen", screenCount: number = 1) => {
     const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(acc.platform.toLowerCase())) || catalogPlatforms[0];
     if (mode === "screen") {
-      return Number(platObj?.wholesalePrice) || Number(platObj?.price) || 3.5;
+      const unitPrice = Number(platObj?.wholesalePrice) || Number(platObj?.price) || 3.5;
+      return Number((unitPrice * Math.max(1, screenCount)).toFixed(2));
     }
     return Number(platObj?.wholesalePrice) || Number(platObj?.price ? platObj.price * 0.8 : 3.0);
   };
@@ -1581,28 +1583,33 @@ export default function OwnerDashboard() {
   const handleOpenAssignModal = (
     acc: StreamingAccount,
     preselectedSellerId?: string,
-    allowSwitchAccount: boolean = false
+    allowSwitchAccount: boolean = false,
+    preferredMode?: "full" | "screen"
   ) => {
     const stats = getAccountScreenStats(acc);
     const hasPartialOrOwnerSold = stats.occupiedCount > 0 && !stats.isFullSellerAccount;
     const initialMode: "full" | "screen" =
-      hasPartialOrOwnerSold || acc.assignmentType === "screens" ? "screen" : "full";
-    const firstAvail = stats.availableScreens[0]?.screenNumber ?? null;
+      preferredMode
+        ? preferredMode
+        : (hasPartialOrOwnerSold || acc.assignmentType === "screens" ? "screen" : "full");
+    const firstAvail = stats.availableScreens[0]?.screenNumber;
+    const initialScreens = initialMode === "screen" && firstAvail ? [firstAvail] : [];
 
     setAssigningAccount(acc);
     setAllowAccountSwitchInAssign(allowSwitchAccount);
     setAssignMode(initialMode);
-    setSelectedScreenNumber(initialMode === "screen" ? firstAvail : null);
+    setSelectedScreenNumbers(initialScreens);
+    setAssignPriceManuallyEdited(false);
     setSelectedSellerToAssign(
       preselectedSellerId !== undefined
         ? preselectedSellerId
         : (stats.isFullSellerAccount ? (stats.distinctSellers[0]?.sellerId || acc.sellerId || "") : "")
     );
-    setAssignSalePrice(getDefaultAssignPrice(acc, initialMode));
+    setAssignSalePrice(getDefaultAssignPrice(acc, initialMode, initialScreens.length || 1));
     setIsAssignModalOpen(true);
   };
 
-  // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA COMPLETA O PANTALLA INDIVIDUAL)
+  // GUARDAR ASIGNACIÓN DE VENDEDOR (CUENTA COMPLETA O UNA/VARIAS PANTALLAS)
   const handleSaveAssignment = async () => {
     if (!assigningAccount) return;
     const selectedSeller = sellers.find((s) => s.id === selectedSellerToAssign);
@@ -1611,28 +1618,34 @@ export default function OwnerDashboard() {
 
     if (assignMode === "screen") {
       if (!selectedSeller) {
-        alert("Por favor selecciona el vendedor al que deseas asignar la pantalla.");
+        alert("Por favor selecciona el vendedor al que deseas asignar la(s) pantalla(s).");
         return;
       }
-      if (!selectedScreenNumber) {
-        alert("Por favor selecciona una pantalla disponible.");
+      const sortedScreens = Array.from(new Set(selectedScreenNumbers)).sort((a, b) => a - b);
+      if (sortedScreens.length === 0) {
+        alert("Por favor selecciona al menos una pantalla disponible.");
         return;
       }
-      const targetSlot = currentScreens.find((s) => s.screenNumber === selectedScreenNumber);
-      if (!targetSlot || targetSlot.status !== "available") {
-        alert("Esa pantalla ya está vendida o asignada. Selecciona una disponible.");
+      const invalidSelection = sortedScreens.some((num) => {
+        const slot = currentScreens.find((s) => s.screenNumber === num);
+        return !slot || slot.status !== "available";
+      });
+      if (invalidSelection) {
+        alert("Una o más pantallas seleccionadas ya están vendidas o asignadas. Selecciona solo pantallas disponibles.");
         return;
       }
 
+      const selectedSet = new Set(sortedScreens);
+      const assignTimestamp = new Date().toISOString();
       const nextScreens = currentScreens.map((s) =>
-        s.screenNumber === selectedScreenNumber
+        selectedSet.has(s.screenNumber)
           ? {
               screenNumber: s.screenNumber,
               status: "assigned" as const,
               sellerId: selectedSeller.id,
               sellerName: selectedSeller.name,
               soldBy: "seller" as const,
-              assignedAt: new Date().toISOString()
+              assignedAt: assignTimestamp
             }
           : s
       );
@@ -1642,7 +1655,11 @@ export default function OwnerDashboard() {
         nextScreens
       );
 
-      const assignTimestamp = new Date().toISOString();
+      const screensLabel =
+        sortedScreens.length === 1
+          ? `Pantalla #${sortedScreens[0]}`
+          : `Pantallas ${sortedScreens.map((n) => `#${n}`).join(", ")}`;
+
       let targetStored: StoredStreamingAccount | null = null;
 
       const updated = accounts.map((acc) => {
@@ -1659,7 +1676,7 @@ export default function OwnerDashboard() {
             updated_at: assignTimestamp,
             notes:
               (acc.notes ? acc.notes + " • " : "") +
-              `Pantalla #${selectedScreenNumber} asignada a ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
+              `${screensLabel} asignada${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name} el ${new Date().toLocaleDateString()}`
           };
           targetStored = {
             id: item.id,
@@ -1693,7 +1710,7 @@ export default function OwnerDashboard() {
 
       const platObj = catalogPlatforms.find(p => p.name.toLowerCase().includes(assigningAccount.platform.toLowerCase())) || catalogPlatforms[0];
       const fullCost = Number(assigningAccount.monthlyCost) || Number(platObj?.defaultCost) || 2.0;
-      const costPrice = Number((fullCost / Math.max(1, assigningAccount.maxProfiles || 5)).toFixed(2));
+      const costPrice = Number(((fullCost / Math.max(1, assigningAccount.maxProfiles || 5)) * sortedScreens.length).toFixed(2));
       const salePrice = Number(assignSalePrice) || 0;
       const profit = Math.max(0, Number((salePrice - costPrice).toFixed(2)));
 
@@ -1704,13 +1721,13 @@ export default function OwnerDashboard() {
         platform: assigningAccount.platform,
         accountId: assigningAccount.id,
         accountEmail: assigningAccount.email,
-        customerName: `${selectedSeller.name} (Pantalla #${selectedScreenNumber})`,
+        customerName: `${selectedSeller.name} (${screensLabel})`,
         customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
         paymentMethod: "efectivo",
         costPrice,
         salePrice,
         profit,
-        notes: `Asignación individual Pantalla #${selectedScreenNumber} al revendedor ${selectedSeller.name}`,
+        notes: `Asignación de ${screensLabel} al revendedor ${selectedSeller.name}`,
         isPhysicalSale: false
       };
 
@@ -1718,7 +1735,7 @@ export default function OwnerDashboard() {
       setSales(updatedSales);
       saveStoredSales(updatedSales);
 
-      setSaleSuccessMessage(`¡Pantalla #${selectedScreenNumber} asignada a ${selectedSeller.name}! Venta registrada por ${formatCurrency(salePrice)}.`);
+      setSaleSuccessMessage(`¡${screensLabel} asignada${sortedScreens.length > 1 ? "s" : ""} a ${selectedSeller.name}! Venta registrada por ${formatCurrency(salePrice)}.`);
       setTimeout(() => setSaleSuccessMessage(null), 4000);
     } else {
       // Modo Cuenta Completa
@@ -4373,15 +4390,28 @@ export default function OwnerDashboard() {
                             </button>
                           ) : null}
                           <button
-                            onClick={() => handleOpenAssignModal(acc)}
-                            className="px-2.5 py-1 text-xs text-zinc-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg transition"
-                            title="Asignar cuenta completa o pantalla a revendedor"
+                            onClick={() => handleOpenAssignModal(acc, undefined, false, "full")}
+                            className="px-2.5 py-1 text-xs text-zinc-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg transition inline-flex items-center gap-1"
+                            title="Asignar la cuenta completa a un revendedor"
                           >
-                            {screenStats.isPartial
-                              ? "Asignar Pantalla"
-                              : (screenStats.isFullSellerAccount || acc.sellerId)
-                                ? "Reasignar"
-                                : "Vender / Asignar"}
+                            <Tv className="w-3 h-3 text-[#E50914]" />
+                            <span>{(screenStats.isFullSellerAccount || acc.sellerId) ? "Reasignar Cuenta" : "Cuenta Completa"}</span>
+                          </button>
+                          <button
+                            onClick={() => handleOpenAssignModal(acc, undefined, false, "screen")}
+                            className={`px-2.5 py-1 text-xs rounded-lg transition inline-flex items-center gap-1 border ${
+                              screenStats.availableCount > 0
+                                ? "text-indigo-200 hover:text-white bg-indigo-950/60 hover:bg-indigo-900/70 border-indigo-500/40"
+                                : "text-zinc-500 bg-zinc-800/50 border-zinc-700/50 hover:text-zinc-300"
+                            }`}
+                            title={
+                              screenStats.availableCount > 0
+                                ? `Asignar 1 o varias pantallas (${screenStats.availableCount} de ${screenStats.total} disponibles)`
+                                : "Todas las pantallas ya están vendidas o asignadas (clic para ver estado)"
+                            }
+                          >
+                            <Monitor className="w-3 h-3" />
+                            <span>Pantallas ({screenStats.availableCount}/{screenStats.total})</span>
                           </button>
                           <button
                             onClick={() => {
@@ -4594,17 +4624,36 @@ export default function OwnerDashboard() {
 
                       <button
                         onClick={() => {
-                          const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
+                          const availableAcc =
+                            accounts.find(a => getAccountScreenStats(a).isEmpty) ||
+                            accounts.find(a => getAccountScreenStats(a).availableCount > 0);
                           if (availableAcc) {
-                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true);
+                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "full");
                           } else {
-                            alert("No hay cuentas ni pantallas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
+                            alert("No hay cuentas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
                           }
                         }}
                         className="px-3.5 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-red-950/60 transition active:scale-95"
+                        title="Asignar una cuenta completa a este revendedor"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Asignar Cuenta / Pantalla</span>
+                        <Tv className="w-3.5 h-3.5" />
+                        <span>+ Cuenta Completa</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
+                          if (availableAcc) {
+                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "screen");
+                          } else {
+                            alert("No hay pantallas libres en stock para asignar. Crea o importa una nueva cuenta primero.");
+                          }
+                        }}
+                        className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-indigo-950/60 transition active:scale-95"
+                        title="Asignar una o varias pantallas disponibles a este revendedor"
+                      >
+                        <Monitor className="w-3.5 h-3.5" />
+                        <span>+ Pantalla(s)</span>
                       </button>
 
                       <button
@@ -4641,20 +4690,38 @@ export default function OwnerDashboard() {
                       <p className="text-xs text-zinc-400 mt-1 max-w-md mx-auto">
                         Actualmente no posee cuentas de streaming en su panel. Puedes entregarle una cuenta libre desde el inventario.
                       </p>
-                      <button
-                        onClick={() => {
-                          const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
-                          if (availableAcc) {
-                            handleOpenAssignModal(availableAcc, activeSellerObj.id, true);
-                          } else {
-                            alert("No hay cuentas ni pantallas libres en stock. Crea o importa una nueva cuenta primero.");
-                          }
-                        }}
-                        className="mt-4 px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-red-950/60"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Asignarle Cuenta o Pantalla</span>
-                      </button>
+                      <div className="mt-4 flex items-center justify-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => {
+                            const availableAcc =
+                              accounts.find(a => getAccountScreenStats(a).isEmpty) ||
+                              accounts.find(a => getAccountScreenStats(a).availableCount > 0);
+                            if (availableAcc) {
+                              handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "full");
+                            } else {
+                              alert("No hay cuentas libres en stock. Crea o importa una nueva cuenta primero.");
+                            }
+                          }}
+                          className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-red-950/60"
+                        >
+                          <Tv className="w-3.5 h-3.5" />
+                          <span>Asignar Cuenta Completa</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            const availableAcc = accounts.find(a => getAccountScreenStats(a).availableCount > 0);
+                            if (availableAcc) {
+                              handleOpenAssignModal(availableAcc, activeSellerObj.id, true, "screen");
+                            } else {
+                              alert("No hay pantallas libres en stock. Crea o importa una nueva cuenta primero.");
+                            }
+                          }}
+                          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-indigo-950/60"
+                        >
+                          <Monitor className="w-3.5 h-3.5" />
+                          <span>Asignar Pantalla(s)</span>
+                        </button>
+                      </div>
                     </div>
                   ) : filteredAccounts.length === 0 ? (
                     <div className="p-6 text-center text-xs text-zinc-400">
@@ -4775,11 +4842,25 @@ export default function OwnerDashboard() {
                                 </button>
 
                                 <button
-                                  onClick={() => handleOpenAssignModal(acc)}
-                                  className="px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition"
-                                  title="Reasignar o asignar pantalla disponible"
+                                  onClick={() => handleOpenAssignModal(acc, activeSellerObj.id, false, "full")}
+                                  className="px-2 py-1 text-[11px] text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition inline-flex items-center gap-1"
+                                  title="Asignar o reasignar cuenta completa"
                                 >
-                                  {accStats.isPartial ? "Asignar" : "Reasignar"}
+                                  <Tv className="w-3 h-3" />
+                                  <span>{accStats.isFullSellerAccount ? "Reasignar" : "Completa"}</span>
+                                </button>
+
+                                <button
+                                  onClick={() => handleOpenAssignModal(acc, activeSellerObj.id, false, "screen")}
+                                  className={`px-2 py-1 text-[11px] rounded-lg transition inline-flex items-center gap-1 ${
+                                    accStats.availableCount > 0
+                                      ? "text-indigo-200 hover:text-white bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40"
+                                      : "text-zinc-500 bg-zinc-800/60 border border-zinc-700/50"
+                                  }`}
+                                  title="Asignar 1 o varias pantallas disponibles"
+                                >
+                                  <Monitor className="w-3 h-3" />
+                                  <span>+ Pantallas ({accStats.availableCount})</span>
                                 </button>
                               </div>
 
@@ -5869,8 +5950,18 @@ export default function OwnerDashboard() {
           const modalStats = getAccountScreenStats(assigningAccount);
           const canAssignFull = true;
           const accountsWithFreeScreens = accounts.filter(a => getAccountScreenStats(a).availableCount > 0);
+          const sortedSelectedScreens = Array.from(new Set(selectedScreenNumbers)).sort((a, b) => a - b);
           const isConfirmDisabled =
-            assignMode === "screen" && (!selectedScreenNumber || !selectedSellerToAssign);
+            assignMode === "screen" && (sortedSelectedScreens.length === 0 || !selectedSellerToAssign);
+          const updateSelectedAssignScreens = (nextSelected: number[]) => {
+            const clean = Array.from(new Set(nextSelected)).sort((a, b) => a - b);
+            setSelectedScreenNumbers(clean);
+            if (!assignPriceManuallyEdited) {
+              setAssignSalePrice(
+                clean.length > 0 ? getDefaultAssignPrice(assigningAccount, "screen", clean.length) : 0
+              );
+            }
+          };
 
           return (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
@@ -5908,13 +5999,16 @@ export default function OwnerDashboard() {
                       const nextStats = getAccountScreenStats(nextAcc);
                       const hasPartial = nextStats.occupiedCount > 0 && !nextStats.isFullSellerAccount;
                       const nextMode: "full" | "screen" =
-                        hasPartial || nextAcc.assignmentType === "screens" ? "screen" : assignMode;
+                        assignMode === "screen"
+                          ? "screen"
+                          : (hasPartial || nextAcc.assignmentType === "screens" ? "screen" : "full");
+                      const firstNextAvail = nextStats.availableScreens[0]?.screenNumber;
+                      const nextSelected = nextMode === "screen" && firstNextAvail ? [firstNextAvail] : [];
                       setAssigningAccount(nextAcc);
                       setAssignMode(nextMode);
-                      setSelectedScreenNumber(
-                        nextMode === "screen" ? (nextStats.availableScreens[0]?.screenNumber ?? null) : null
-                      );
-                      setAssignSalePrice(getDefaultAssignPrice(nextAcc, nextMode));
+                      setSelectedScreenNumbers(nextSelected);
+                      setAssignPriceManuallyEdited(false);
+                      setAssignSalePrice(getDefaultAssignPrice(nextAcc, nextMode, nextSelected.length || 1));
                     }}
                     className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#E50914] font-mono"
                   >
@@ -5930,7 +6024,7 @@ export default function OwnerDashboard() {
                 </div>
               )}
 
-              {/* Selector de modalidad: Cuenta Completa vs Pantalla */}
+              {/* Selector de modalidad: Cuenta Completa vs Una o Varias Pantallas */}
               <div className="mb-5">
                 <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2">
                   Modalidad de Asignación
@@ -5941,8 +6035,9 @@ export default function OwnerDashboard() {
                     disabled={!canAssignFull}
                     onClick={() => {
                       setAssignMode("full");
-                      setSelectedScreenNumber(null);
-                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "full"));
+                      setSelectedScreenNumbers([]);
+                      setAssignPriceManuallyEdited(false);
+                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "full", 1));
                     }}
                     className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
                       !canAssignFull
@@ -5956,9 +6051,7 @@ export default function OwnerDashboard() {
                     <div>
                       <div className="font-bold text-xs">Cuenta Completa</div>
                       <div className="text-[10px] text-zinc-500">
-                        {canAssignFull
-                          ? `Todas las ${modalStats.total} pantallas`
-                          : "Ya tiene ventas por pantalla"}
+                        Todas las {modalStats.total} pantallas
                       </div>
                     </div>
                   </button>
@@ -5967,19 +6060,24 @@ export default function OwnerDashboard() {
                     type="button"
                     onClick={() => {
                       setAssignMode("screen");
-                      const firstAvail = modalStats.availableScreens[0]?.screenNumber ?? null;
-                      setSelectedScreenNumber(firstAvail);
-                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "screen"));
+                      const firstAvail = modalStats.availableScreens[0]?.screenNumber;
+                      const nextSelected =
+                        selectedScreenNumbers.length > 0
+                          ? selectedScreenNumbers
+                          : (firstAvail ? [firstAvail] : []);
+                      setSelectedScreenNumbers(nextSelected);
+                      setAssignPriceManuallyEdited(false);
+                      setAssignSalePrice(getDefaultAssignPrice(assigningAccount, "screen", nextSelected.length || 1));
                     }}
                     className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
                       assignMode === "screen"
-                        ? "bg-red-950/40 border-[#E50914] text-white shadow-md shadow-red-950/30"
+                        ? "bg-indigo-950/50 border-indigo-500 text-white shadow-md shadow-indigo-950/30"
                         : "bg-[#121212] border-[#2a2a2a] text-zinc-300 hover:border-zinc-700"
                     }`}
                   >
-                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "screen" ? "text-[#E50914]" : "text-zinc-500"}`} />
+                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${assignMode === "screen" ? "text-indigo-400" : "text-zinc-500"}`} />
                     <div>
-                      <div className="font-bold text-xs">1 Pantalla</div>
+                      <div className="font-bold text-xs">1 o Varias Pantallas</div>
                       <div className="text-[10px] text-zinc-500">
                         {modalStats.availableCount} de {modalStats.total} disponibles
                       </div>
@@ -5988,22 +6086,37 @@ export default function OwnerDashboard() {
                 </div>
               </div>
 
-              {/* Selección de pantalla cuando assignMode === "screen" */}
+              {/* Selección de una o varias pantallas cuando assignMode === "screen" */}
               {assignMode === "screen" && (
                 <div className="mb-5 p-3.5 rounded-xl bg-[#121212] border border-[#2a2a2a]">
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
                     <label className="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider">
-                      Selecciona la Pantalla a Asignar
+                      Selecciona 1 o Varias Pantallas
                     </label>
-                    <span className="text-[10px] text-zinc-400 font-mono">
-                      {modalStats.availableCount}/{modalStats.total} libres
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-zinc-400 font-mono">
+                        {sortedSelectedScreens.length} selec. • {modalStats.availableCount}/{modalStats.total} libres
+                      </span>
+                      {modalStats.availableCount > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allAvail = modalStats.availableScreens.map((s) => s.screenNumber);
+                            const allChosen = sortedSelectedScreens.length === allAvail.length;
+                            updateSelectedAssignScreens(allChosen ? [] : allAvail);
+                          }}
+                          className="text-[10px] px-2 py-0.5 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/40 font-semibold transition"
+                        >
+                          {sortedSelectedScreens.length === modalStats.availableCount ? "Limpiar" : "Todas libres"}
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {modalStats.screens.map((slot) => {
                       const isAvailable = slot.status === "available";
-                      const isSelected = isAvailable && selectedScreenNumber === slot.screenNumber;
+                      const isSelected = isAvailable && sortedSelectedScreens.includes(slot.screenNumber);
 
                       if (!isAvailable) {
                         const takenReason =
@@ -6035,10 +6148,16 @@ export default function OwnerDashboard() {
                         <button
                           key={slot.screenNumber}
                           type="button"
-                          onClick={() => setSelectedScreenNumber(slot.screenNumber)}
+                          onClick={() => {
+                            const exists = sortedSelectedScreens.includes(slot.screenNumber);
+                            const nextSelected = exists
+                              ? sortedSelectedScreens.filter((n) => n !== slot.screenNumber)
+                              : [...sortedSelectedScreens, slot.screenNumber];
+                            updateSelectedAssignScreens(nextSelected);
+                          }}
                           className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-0.5 ${
                             isSelected
-                              ? "bg-red-950/50 border-[#E50914] text-white shadow-md shadow-red-950/40"
+                              ? "bg-indigo-950/60 border-indigo-400 text-white shadow-md shadow-indigo-950/40"
                               : "bg-[#181818] border-emerald-500/35 text-zinc-200 hover:border-emerald-400 hover:bg-emerald-950/20"
                           }`}
                         >
@@ -6046,10 +6165,10 @@ export default function OwnerDashboard() {
                             <span className="font-mono font-bold text-xs">
                               Pantalla #{slot.screenNumber}
                             </span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-[#E50914] shrink-0" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 text-indigo-400 shrink-0" />}
                           </div>
-                          <span className={`text-[10px] font-semibold ${isSelected ? "text-red-300" : "text-emerald-400"}`}>
-                            Disponible
+                          <span className={`text-[10px] font-semibold ${isSelected ? "text-indigo-300" : "text-emerald-400"}`}>
+                            {isSelected ? "Seleccionada" : "Disponible"}
                           </span>
                         </button>
                       );
@@ -6118,14 +6237,19 @@ export default function OwnerDashboard() {
               {(assignMode === "screen" || selectedSellerToAssign !== "") && (
                 <div className="mb-4">
                   <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
-                    Precio Cobrado al Revendedor ($)
+                    {assignMode === "screen" && sortedSelectedScreens.length > 1
+                      ? `Precio Total Cobrado al Revendedor ($ por ${sortedSelectedScreens.length} pantallas)`
+                      : "Precio Cobrado al Revendedor ($)"}
                   </label>
                   <input
                     type="number"
                     min={0}
                     step="0.5"
                     value={assignSalePrice}
-                    onChange={(e) => setAssignSalePrice(Number(e.target.value))}
+                    onChange={(e) => {
+                      setAssignPriceManuallyEdited(true);
+                      setAssignSalePrice(Number(e.target.value));
+                    }}
                     className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#E50914]"
                   />
                 </div>
@@ -6135,7 +6259,7 @@ export default function OwnerDashboard() {
                 <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
                   {assignMode === "screen"
-                    ? "Al confirmar, solo la pantalla seleccionada quedará asignada a este revendedor y pasará a aparecer en gris para futuros clientes. Las demás pantallas libres seguirán disponibles."
+                    ? `Al confirmar, ${sortedSelectedScreens.length === 1 ? "la pantalla seleccionada" : `las ${sortedSelectedScreens.length} pantallas seleccionadas`} quedará${sortedSelectedScreens.length === 1 ? "" : "n"} asignada${sortedSelectedScreens.length === 1 ? "" : "s"} a este revendedor y pasará${sortedSelectedScreens.length === 1 ? "" : "n"} a aparecer en gris. Las demás pantallas libres seguirán disponibles.`
                     : "Al seleccionar un revendedor y confirmar, la cuenta completa pasará a estado Vendida y se registrará automáticamente en el Libro de Ventas."}
                 </span>
               </div>
@@ -6155,12 +6279,18 @@ export default function OwnerDashboard() {
                   className={`px-5 py-2 rounded-xl font-bold shadow-lg transition ${
                     isConfirmDisabled
                       ? "bg-zinc-700 text-zinc-400 cursor-not-allowed"
-                      : "bg-[#E50914] hover:bg-[#b80710] text-white shadow-red-950/40"
+                      : assignMode === "screen"
+                        ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-950/40"
+                        : "bg-[#E50914] hover:bg-[#b80710] text-white shadow-red-950/40"
                   }`}
                 >
                   {assignMode === "screen"
-                    ? (selectedScreenNumber ? `Asignar Pantalla #${selectedScreenNumber}` : "Asignar Pantalla")
-                    : (selectedSellerToAssign ? "Confirmar Venta y Asignación" : "Devolver a Stock Libre")}
+                    ? (sortedSelectedScreens.length === 0
+                        ? "Selecciona 1 o más Pantallas"
+                        : sortedSelectedScreens.length === 1
+                          ? `Asignar Pantalla #${sortedSelectedScreens[0]}`
+                          : `Asignar ${sortedSelectedScreens.length} Pantallas (${sortedSelectedScreens.map(n => `#${n}`).join(", ")})`)
+                    : (selectedSellerToAssign ? "Asignar Cuenta Completa" : "Devolver a Stock Libre")}
                 </button>
               </div>
             </div>

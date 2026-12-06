@@ -33,6 +33,8 @@ function doGet(e) {
   try {
     const email = (e && e.parameter && e.parameter.email) ? e.parameter.email.trim().toLowerCase() : "";
     const rawActionType = (e && e.parameter && e.parameter.actionType) ? e.parameter.actionType.trim().toLowerCase() : "login_code";
+    const ignoreCode = (e && e.parameter && e.parameter.ignoreCode) ? String(e.parameter.ignoreCode).trim() : "";
+    const minTimestamp = (e && e.parameter && e.parameter.minTimestamp) ? Number(e.parameter.minTimestamp) : 0;
 
     if (!email) {
       return ContentService.createTextOutput(JSON.stringify({ 
@@ -41,7 +43,7 @@ function doGet(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    const result = buscarCodigoNetflix(email, rawActionType);
+    const result = buscarCodigoNetflix(email, rawActionType, ignoreCode, minTimestamp);
     return ContentService.createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -94,7 +96,7 @@ function obtenerQueryKeywords(action) {
 /**
  * Busca correos en Gmail para el correo objetivo y la acción solicitada
  */
-function buscarCodigoNetflix(targetEmail, rawActionType) {
+function buscarCodigoNetflix(targetEmail, rawActionType, ignoreCode, minTimestamp) {
   const cleanTarget = targetEmail.trim().toLowerCase();
   const action = normalizarAccion(rawActionType);
   const isNumberAction = (action === "login_code" || action === "verification_code");
@@ -117,7 +119,8 @@ function buscarCodigoNetflix(targetEmail, rawActionType) {
     Logger.log("Error búsqueda 1: " + e1.message);
   }
 
-  // Intento 2: Si tiene '+' y no encontró nada, buscar en la casilla base
+  // Intento 2: Si tiene '+' y Gmail ignoró el tag en búsqueda, buscar en la casilla base
+  // pero filtrar ESTRICTAMENTE por coincidencia exacta de '+tag' en procesarHilosNetflix
   if ((!threads || threads.length === 0) && cleanTarget.includes("+")) {
     try {
       const q2 = `to:"${baseEmail}" (${CONFIG.NETFLIX_FROM}) ${keywords}`.trim();
@@ -142,13 +145,24 @@ function buscarCodigoNetflix(targetEmail, rawActionType) {
   // Ordenar los hilos por fecha del último mensaje descendente
   threads.sort((a, b) => b.getLastMessageDate().getTime() - a.getLastMessageDate().getTime());
 
-  return procesarHilosNetflix(threads, cleanTarget, action);
+  return procesarHilosNetflix(threads, cleanTarget, action, ignoreCode, minTimestamp);
+}
+
+function escapeRegExpGas(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function contieneCorreoExacto(text, targetEmail) {
+  if (!text || !targetEmail) return false;
+  const escaped = escapeRegExpGas(targetEmail.toLowerCase());
+  const re = new RegExp("(^|[^a-z0-9._%+\\-])" + escaped + "($|[^a-z0-9.\\-])", "i");
+  return re.test(text);
 }
 
 /**
  * Procesa los mensajes de los hilos encontrados y extrae el resultado exacto
  */
-function procesarHilosNetflix(threads, targetEmail, requestedAction) {
+function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode, minTimestamp) {
   const allMessages = [];
   for (let i = 0; i < threads.length; i++) {
     const msgs = threads[i].getMessages();
@@ -166,19 +180,23 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
   
   // Para enlaces: hasta 24 horas de vigencia. Para números: estrictamente 30 minutos (los códigos OTP expiran en 15 min)
   const MAX_AGE_MS = isNumberCode ? (30 * 60 * 1000) : (24 * 60 * 60 * 1000);
+  const cleanIgnore = ignoreCode ? String(ignoreCode).trim() : "";
+  const minTs = minTimestamp && !isNaN(Number(minTimestamp)) ? Number(minTimestamp) : 0;
 
   const cleanTarget = targetEmail.trim().toLowerCase();
-  const baseEmail = cleanTarget.includes("+") 
-    ? (cleanTarget.split("+")[0] + "@" + cleanTarget.split("@")[1]) 
-    : cleanTarget;
+  const urlEncodedTarget = cleanTarget.replace("@", "%40");
+  const plusEncodedTarget = cleanTarget.replace(/\+/g, "%2b").replace("@", "%40");
 
-  // Búsqueda estricta en mensajes recientes asegurando que pertenezca al destinatario objetivo
+  // Búsqueda estricta en mensajes recientes asegurando que pertenezca EXACTAMENTE al destinatario objetivo
   for (let i = 0; i < recentMessages.length; i++) {
     const message = recentMessages[i];
     const msgDate = message.getDate().getTime();
 
-    // Descartar mensajes fuera de la ventana de tiempo
+    // Descartar mensajes fuera de la ventana de tiempo o anteriores al mínimo solicitado
     if (now - msgDate > MAX_AGE_MS) {
+      continue;
+    }
+    if (minTs > 0 && msgDate <= minTs) {
       continue;
     }
 
@@ -187,20 +205,22 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
     const htmlBody = message.getBody() || "";
     const subject = message.getSubject() || "";
 
-    // Validación de destinatario (especial para embudos de reenvío multicuenta):
-    // Verifica To, cuerpo, HTML, enlaces codificados o cabeceras raw del reenvío
-    const urlEncodedTarget = cleanTarget.replace("@", "%40");
-    let matchesTarget = rawTo.includes(cleanTarget) || 
-                        body.toLowerCase().includes(cleanTarget) || 
-                        htmlBody.toLowerCase().includes(cleanTarget) ||
+    // Validación estricta de destinatario (SIN fallback a baseEmail para evitar cruce entre alias +tag)
+    let matchesTarget = contieneCorreoExacto(rawTo, cleanTarget) ||
+                        contieneCorreoExacto(body, cleanTarget) ||
+                        contieneCorreoExacto(htmlBody, cleanTarget) ||
                         htmlBody.toLowerCase().includes(urlEncodedTarget) ||
-                        (cleanTarget.includes("+") && baseEmail && rawTo.includes(baseEmail));
+                        htmlBody.toLowerCase().includes(plusEncodedTarget);
 
     if (!matchesTarget) {
       try {
         const rawContent = message.getRawContent ? message.getRawContent().toLowerCase() : "";
-        if (rawContent && (rawContent.includes(cleanTarget) || rawContent.includes(urlEncodedTarget))) {
-          matchesTarget = true;
+        // Solo inspeccionar cabeceras de destinatario directo (To, X-Original-To, Cc), no hops de Delivered-To del recolector
+        if (rawContent) {
+          const recipientHeaderLines = (rawContent.match(/^(?:to|x-original-to|cc):[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*/gim) || []).join("\n");
+          if (contieneCorreoExacto(recipientHeaderLines, cleanTarget)) {
+            matchesTarget = true;
+          }
         }
       } catch (err) {}
     }
@@ -212,6 +232,9 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction) {
     const codeOrLink = extraerPorAccionNetflix(subject, body, htmlBody, requestedAction);
     if (codeOrLink) {
       const finalCode = (typeof codeOrLink === "object" && codeOrLink.code) ? codeOrLink.code : codeOrLink;
+      if (cleanIgnore && String(finalCode).trim() === cleanIgnore) {
+        continue;
+      }
       const finalAction = (typeof codeOrLink === "object" && codeOrLink.action) ? codeOrLink.action : requestedAction;
       const finalIsLink = (typeof codeOrLink === "object" && typeof codeOrLink.isLink === "boolean") ? codeOrLink.isLink : !isNumberCode;
 

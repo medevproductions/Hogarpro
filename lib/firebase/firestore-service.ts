@@ -150,7 +150,11 @@ export async function getPendingCodeRequestsFirestore(minutes: number = 15): Pro
 /**
  * Consulta el código más reciente de una cuenta en Firestore
  */
-export async function getRecentCodeFromFirestore(accountEmail: string, actionType?: string): Promise<FirestoreCodeRequest | null> {
+export async function getRecentCodeFromFirestore(
+  accountEmail: string,
+  actionType?: string,
+  options?: { ignoreCode?: string; minTimestamp?: number }
+): Promise<FirestoreCodeRequest | null> {
   if (!db || !isFirebaseConfigured()) {
     return null;
   }
@@ -169,7 +173,10 @@ export async function getRecentCodeFromFirestore(accountEmail: string, actionTyp
     if (snapshot.empty) return null;
 
     const now = Date.now();
-    const MAX_AGE_MS = 15 * 60 * 1000; // Máximo 15 minutos de antigüedad
+    const isLinkReq = actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password";
+    const MAX_AGE_MS = isLinkReq ? (24 * 60 * 60 * 1000) : (15 * 60 * 1000);
+    const ignoreCode = options?.ignoreCode ? String(options.ignoreCode).trim() : "";
+    const minTimestamp = options?.minTimestamp && Number.isFinite(options.minTimestamp) ? options.minTimestamp : 0;
 
     const sorted = snapshot.docs
       .map(d => ({ id: d.id, ...d.data() } as FirestoreCodeRequest))
@@ -183,13 +190,17 @@ export async function getRecentCodeFromFirestore(accountEmail: string, actionTyp
       if (!r.extracted_code || r.status !== "completado") return false;
       const codeStr = String(r.extracted_code).trim();
 
+      if (ignoreCode && codeStr === ignoreCode) {
+        return false;
+      }
+
       // Descartar logotipos de Netflix o navegación general
       if (codeStr.includes("URL_LOGO") || codeStr.includes("/browse?")) {
         return false;
       }
 
       // Solo aceptar si la acción solicitada coincide con la acción del registro (soporta aliases)
-      if (actionType && r.action_type) {
+      if (actionType && actionType !== "auto" && r.action_type) {
         const reqA = actionType.toLowerCase().replace(/_/g, "");
         const recA = r.action_type.toLowerCase().replace(/_/g, "");
         const matches = reqA === recA ||
@@ -212,8 +223,10 @@ export async function getRecentCodeFromFirestore(accountEmail: string, actionTyp
 
       const timeStr = r.updated_at || r.created_at;
       if (timeStr) {
-        const age = now - new Date(timeStr).getTime();
-        if (age > MAX_AGE_MS) return false; // Descartar códigos expirados (>15 min)
+        const ts = new Date(timeStr).getTime();
+        const age = now - ts;
+        if (age > MAX_AGE_MS) return false; // Descartar códigos expirados
+        if (minTimestamp > 0 && ts <= minTimestamp) return false;
       }
       return true;
     });

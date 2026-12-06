@@ -119,6 +119,7 @@ export default function SoporteCodigosPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [result, setResult] = useState<{
     code?: string;
+    email?: string;
     actionType?: string;
     isLink?: boolean;
     message?: string;
@@ -127,6 +128,9 @@ export default function SoporteCodigosPage() {
   const [copied, setCopied] = useState(false);
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const searchIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
 
   // Autocomplete Suggestions State (Debounce 1 segundo)
   const [suggestions, setSuggestions] = useState<StoredStreamingAccount[]>([]);
@@ -159,9 +163,22 @@ export default function SoporteCodigosPage() {
     syncUsersFromCloud(true).catch(console.warn);
   }, []);
 
+  const cancelActiveSearch = () => {
+    searchIdRef.current += 1;
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    inFlightRef.current = false;
+  };
+
   useEffect(() => {
     return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
+      cancelActiveSearch();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
   }, []);
@@ -255,7 +272,7 @@ export default function SoporteCodigosPage() {
 
   // Cerrar Sesión Directo en la Página
   const handleLogout = () => {
-    if (pollingRef.current) clearInterval(pollingRef.current);
+    cancelActiveSearch();
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     setSuggestions([]);
     setShowSuggestions(false);
@@ -268,6 +285,8 @@ export default function SoporteCodigosPage() {
 
   // Manejador del cambio de texto con debounce de 1 segundo para sugerencias
   const handleEmailChange = (val: string) => {
+    cancelActiveSearch();
+    setIsSearching(false);
     setEmail(val);
     setResult(null);
 
@@ -296,6 +315,8 @@ export default function SoporteCodigosPage() {
   };
 
   const handleSelectSuggestion = (acc: StoredStreamingAccount) => {
+    cancelActiveSearch();
+    setIsSearching(false);
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     const clean = cleanAccountEmail(acc.email);
     setEmail(clean);
@@ -305,15 +326,18 @@ export default function SoporteCodigosPage() {
   };
 
   // Consulta de Código
-  const handleSearch = async (e?: React.FormEvent) => {
+  const handleSearch = async (e?: React.FormEvent, options?: { ignoreCode?: string }) => {
     if (e) e.preventDefault();
+    cancelActiveSearch();
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     setShowSuggestions(false);
 
     const cleanEmail = cleanAccountEmail(email);
     if (!cleanEmail || !cleanEmail.includes("@")) {
+      setIsSearching(false);
       setResult({
         success: false,
+        email: cleanEmail,
         message: "Por favor ingresa un correo de Netflix válido (ej: micuenta@gmail.com)."
       });
       return;
@@ -323,12 +347,29 @@ export default function SoporteCodigosPage() {
     }
 
     if (!currentUser) {
+      setIsSearching(false);
       setResult({
         success: false,
+        email: cleanEmail,
         message: "Por favor inicia sesión con tu usuario de Revendedor o Administrador para consultar códigos."
       });
       return;
     }
+
+    // Si el usuario ya tenía un código mostrado para este mismo correo/acción y vuelve a buscar,
+    // ignorar ese código anterior para esperar el 2do o 3er código nuevo en Gmail.
+    const previousVisibleCode =
+      options?.ignoreCode ??
+      (result?.success &&
+      result?.code &&
+      cleanAccountEmail(result.email || "") === cleanEmail &&
+      (!result.actionType || result.actionType === selectedAction || selectedAction === "auto")
+        ? result.code
+        : undefined);
+
+    const mySearchId = ++searchIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setIsSearching(true);
     setResult(null);
@@ -337,7 +378,13 @@ export default function SoporteCodigosPage() {
     let attempts = 0;
     const maxAttempts = 12;
 
-    const queryEndpoint = async () => {
+    const queryEndpoint = async (): Promise<"done" | "pending" | "aborted"> => {
+      if (searchIdRef.current !== mySearchId || controller.signal.aborted) {
+        return "aborted";
+      }
+      if (inFlightRef.current) return "pending";
+      inFlightRef.current = true;
+
       try {
         const sessionToken = getSessionToken() || btoa(encodeURIComponent(JSON.stringify({
           id: currentUser.id,
@@ -347,14 +394,41 @@ export default function SoporteCodigosPage() {
           exp: Date.now() + 7 * 24 * 3600 * 1000
         })));
 
+        const queryParams = new URLSearchParams({
+          email: cleanEmail,
+          service: "netflix",
+          actionType: selectedAction,
+          auth: sessionToken,
+          t: String(Date.now())
+        });
+        if (previousVisibleCode) {
+          queryParams.set("ignoreCode", previousVisibleCode);
+        }
+
         const res = await fetch(
-          `/api/codes/check?email=${encodeURIComponent(cleanEmail)}&service=netflix&actionType=${encodeURIComponent(selectedAction)}&auth=${encodeURIComponent(sessionToken)}&t=${Date.now()}`,
+          `/api/codes/check?${queryParams.toString()}`,
           {
             headers: sessionToken ? { "Authorization": `Bearer ${sessionToken}` } : {},
-            credentials: "include"
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal
           }
         );
+
+        if (searchIdRef.current !== mySearchId || controller.signal.aborted) {
+          return "aborted";
+        }
+
         const data = await res.json().catch(() => null);
+
+        if (searchIdRef.current !== mySearchId || controller.signal.aborted) {
+          return "aborted";
+        }
+
+        const returnedEmail = data?.email ? cleanAccountEmail(data.email) : cleanEmail;
+        if (returnedEmail && returnedEmail !== cleanEmail) {
+          return "pending";
+        }
 
         if (res.ok && data && data.success && data.code) {
           const finalCode = String(data.code).trim();
@@ -362,56 +436,84 @@ export default function SoporteCodigosPage() {
           setResult({
             success: true,
             code: finalCode,
+            email: cleanEmail,
             actionType: data.actionType || selectedAction,
             isLink: isUrl
           });
           setIsSearching(false);
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          return true;
+          if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+          }
+          return "done";
         }
 
         // Si el backend reporta sesión no válida
         if (res.status === 401) {
           setResult({
             success: false,
+            email: cleanEmail,
             message: data?.error || data?.message || "Sesión expirada o no autorizada. Por favor vuelve a iniciar sesión."
           });
           setIsSearching(false);
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          return true;
+          if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+          }
+          return "done";
         }
 
         // Si hay un error explícito del backend (límite de tasa, etc.)
         if (res.status === 429 || (data && !data.success && data.error)) {
           setResult({
             success: false,
+            email: cleanEmail,
             message: data?.error || data?.message || "Error al consultar el código. Intenta de nuevo."
           });
           setIsSearching(false);
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          return true;
+          if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+          }
+          return "done";
         }
-      } catch (err) {
-        // Silencioso
+      } catch (err: any) {
+        if (err?.name === "AbortError" || searchIdRef.current !== mySearchId) {
+          return "aborted";
+        }
+      } finally {
+        inFlightRef.current = false;
       }
-      return false;
+      return "pending";
     };
 
-    const immediateFound = await queryEndpoint();
-    if (immediateFound) return;
-
-    if (pollingRef.current) clearInterval(pollingRef.current);
+    const immediateStatus = await queryEndpoint();
+    if (immediateStatus !== "pending" || searchIdRef.current !== mySearchId) return;
 
     pollingRef.current = setInterval(async () => {
+      if (searchIdRef.current !== mySearchId || controller.signal.aborted) {
+        if (pollingRef.current) {
+          clearInterval(pollingRef.current);
+          pollingRef.current = null;
+        }
+        return;
+      }
+      if (inFlightRef.current) return;
       attempts++;
-      const ok = await queryEndpoint();
-      if (ok || attempts >= maxAttempts) {
-        if (pollingRef.current) clearInterval(pollingRef.current);
-        if (!ok) {
+      const status = await queryEndpoint();
+      if (status !== "pending" || attempts >= maxAttempts) {
+        if (pollingRef.current) {
+          clearInterval(pollingRef.current);
+          pollingRef.current = null;
+        }
+        if (status === "pending" && searchIdRef.current === mySearchId) {
           setIsSearching(false);
           setResult({
             success: false,
-            message: `Aún no se ha detectado el correo de Netflix para '${cleanEmail}'. Ve a tu pantalla de Netflix, presiona la opción para enviar el código/enlace y vuelve a buscar en 1 minuto.`
+            email: cleanEmail,
+            message: previousVisibleCode
+              ? `Aún no se detecta un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo código en Netflix y pulsa "Volver a intentar".`
+              : `Aún no se ha detectado el correo de Netflix para '${cleanEmail}'. Ve a tu pantalla de Netflix, presiona la opción para enviar el código/enlace y vuelve a buscar en unos segundos.`
           });
         }
       }
@@ -419,7 +521,7 @@ export default function SoporteCodigosPage() {
   };
 
   const handleCancelSearch = () => {
-    if (pollingRef.current) clearInterval(pollingRef.current);
+    cancelActiveSearch();
     setIsSearching(false);
   };
 
@@ -690,6 +792,8 @@ export default function SoporteCodigosPage() {
                         key={opt.id}
                         type="button"
                         onClick={() => {
+                          cancelActiveSearch();
+                          setIsSearching(false);
                           setSelectedAction(opt.id);
                           setResult(null);
                         }}
@@ -843,6 +947,9 @@ export default function SoporteCodigosPage() {
                           const atIndex = email.indexOf("@");
                           const prefix = atIndex !== -1 ? email.substring(0, atIndex) : email;
                           if (prefix.trim()) {
+                            cancelActiveSearch();
+                            setIsSearching(false);
+                            setResult(null);
                             setEmail(`${prefix.trim()}${dom}`);
                           }
                         }}
@@ -914,9 +1021,16 @@ export default function SoporteCodigosPage() {
                     result.isLink ? (
                       /* RESULTADO: ENLACE OFICIAL */
                       <div className="p-4 sm:p-6 rounded-xl bg-[#0E131E] border border-slate-800 shadow-md">
-                        <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-2">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>¡Enlace Encontrado con Éxito!</span>
+                        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                          <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium uppercase tracking-wider">
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>¡Enlace Encontrado con Éxito!</span>
+                          </div>
+                          {result.email && (
+                            <span className="text-[10px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/70 truncate max-w-full">
+                              Cuenta: {result.email}
+                            </span>
+                          )}
                         </div>
 
                         <h3 className="text-sm sm:text-base font-bold text-slate-100 mb-1">
@@ -959,14 +1073,33 @@ export default function SoporteCodigosPage() {
                         <div className="p-3 rounded-lg bg-[#080B10] border border-slate-800 text-[10px] sm:text-[11px] text-blue-300 font-mono break-all select-all">
                           {result.code}
                         </div>
+
+                        <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] text-slate-500">¿Necesitas un enlace nuevo?</span>
+                          <button
+                            type="button"
+                            onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Buscar nuevo enlace</span>
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       /* RESULTADO: CÓDIGO NUMÉRICO */
                       <div className="p-4 sm:p-6 rounded-xl bg-[#0E131E] border border-slate-800 text-center shadow-md">
-                        <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-2">
+                        <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-1">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           <span>{getActionTitle(result.actionType)}</span>
                         </div>
+                        {result.email && (
+                          <div className="mb-2">
+                            <span className="text-[10px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/70">
+                              Cuenta: {result.email}
+                            </span>
+                          </div>
+                        )}
 
                         <p className="text-xs text-slate-400 mb-3">
                           Ingresa estos dígitos en la pantalla de Netflix:
@@ -978,7 +1111,7 @@ export default function SoporteCodigosPage() {
                           </span>
                         </div>
 
-                        <div className="max-w-xs mx-auto mt-2">
+                        <div className="max-w-xs mx-auto mt-2 space-y-2">
                           <button
                             type="button"
                             onClick={() => handleCopyCode(result.code!)}
@@ -995,6 +1128,15 @@ export default function SoporteCodigosPage() {
                                 <span>Copiar Código</span>
                               </>
                             )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
+                            className="w-full py-2 px-3 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-[11px] rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3 shrink-0" />
+                            <span>¿Pediste otro código? Buscar el más reciente</span>
                           </button>
                         </div>
 
