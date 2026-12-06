@@ -3,18 +3,18 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { 
-  KeyRound, 
-  Tv, 
-  Copy, 
-  Check, 
-  Clock, 
-  RefreshCw, 
-  Radio, 
-  Home, 
-  Zap, 
-  ShieldCheck, 
-  Lock, 
+import {
+  KeyRound,
+  Tv,
+  Copy,
+  Check,
+  Clock,
+  RefreshCw,
+  Radio,
+  Home,
+  Zap,
+  ShieldCheck,
+  Lock,
   ExternalLink,
   Sparkles,
   AlertCircle,
@@ -41,13 +41,13 @@ import {
   Plus,
   Monitor
 } from "lucide-react";
-import { 
-  getCurrentUser, 
+import {
+  getCurrentUser,
   setCurrentUser,
   saveSystemUser,
-  getStoredAccounts, 
+  getStoredAccounts,
   getSystemUsers,
-  checkAccountAuthorization, 
+  checkAccountAuthorization,
   getSessionToken,
   syncAccountsFromCloud,
   syncUsersFromCloud,
@@ -59,6 +59,7 @@ import {
 } from "@/lib/account-manager";
 import { updatePasswordInFirebase } from "@/lib/firebase/auth-service";
 import { cleanAccountEmail } from "@/lib/security";
+import { parseLocalDateOnly } from "@/lib/utils";
 import LatamPhoneInput from "@/components/LatamPhoneInput";
 import CodigoHelpGuide from "@/components/soporte/CodigoHelpGuide";
 
@@ -105,10 +106,9 @@ export default function SellerLiveCodesPage() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return rawSellerAccounts.filter((a) => {
-      if (!a.expirationDate) return false;
-      const exp = new Date(a.expirationDate);
-      exp.setHours(0, 0, 0, 0);
-      const diff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
+      const exp = parseLocalDateOnly(a.expirationDate);
+      if (!exp) return false;
+      const diff = Math.round((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
       return diff >= 0 && diff <= 7;
     });
   }, [rawSellerAccounts]);
@@ -118,9 +118,8 @@ export default function SellerLiveCodesPage() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return rawSellerAccounts.filter((a) => {
-      if (!a.expirationDate) return false;
-      const exp = new Date(a.expirationDate);
-      exp.setHours(0, 0, 0, 0);
+      const exp = parseLocalDateOnly(a.expirationDate);
+      if (!exp) return false;
       return exp < today;
     });
   }, [rawSellerAccounts]);
@@ -313,10 +312,10 @@ export default function SellerLiveCodesPage() {
 
     // Ordenar primero las cuentas que están por vencer
     validAccs.sort((a, b) => {
-      const timeA = a.expirationDate ? new Date(a.expirationDate).getTime() : Number.MAX_SAFE_INTEGER;
-      const timeB = b.expirationDate ? new Date(b.expirationDate).getTime() : Number.MAX_SAFE_INTEGER;
-      const validA = !isNaN(timeA) ? timeA : Number.MAX_SAFE_INTEGER;
-      const validB = !isNaN(timeB) ? timeB : Number.MAX_SAFE_INTEGER;
+      const parsedA = parseLocalDateOnly(a.expirationDate);
+      const parsedB = parseLocalDateOnly(b.expirationDate);
+      const validA = parsedA ? parsedA.getTime() : Number.MAX_SAFE_INTEGER;
+      const validB = parsedB ? parsedB.getTime() : Number.MAX_SAFE_INTEGER;
       return validA - validB;
     });
 
@@ -326,8 +325,8 @@ export default function SellerLiveCodesPage() {
       const isPerScreen = Boolean(targetIdentity && !stats.isFullSellerAccount && sellerScreens.length > 0);
       const assignmentLabel = isPerScreen
         ? (sellerScreens.length === 1
-            ? `Perfil #${sellerScreens[0].screenNumber}`
-            : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`)
+          ? `Perfil #${sellerScreens[0].screenNumber}`
+          : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`)
         : (stats.isFullSellerAccount || a.sellerId)
           ? "Cuenta"
           : undefined;
@@ -435,7 +434,7 @@ export default function SellerLiveCodesPage() {
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50">
           {/* Fondo con desenfoque (Backdrop Blur) */}
-          <div 
+          <div
             className="fixed inset-0 bg-black/80 backdrop-blur-md animate-backdrop-fade transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           />
@@ -498,19 +497,17 @@ export default function SellerLiveCodesPage() {
                     setActiveTab("cuentas");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
-                    activeTab === "cuentas"
-                      ? "bg-white text-black font-semibold"
-                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                  }`}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${activeTab === "cuentas"
+                    ? "bg-white text-black font-semibold"
+                    : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <KeyRound className="w-4 h-4" />
                     <span>Mis Cuentas Asignadas</span>
                   </div>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
-                    activeTab === "cuentas" ? "bg-black/15 text-black" : "bg-white/[0.06] text-zinc-300"
-                  }`}>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${activeTab === "cuentas" ? "bg-black/15 text-black" : "bg-white/[0.06] text-zinc-300"
+                    }`}>
                     {assignedAccounts.length}
                   </span>
                 </button>
@@ -520,11 +517,10 @@ export default function SellerLiveCodesPage() {
                     setActiveTab("calendario");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
-                    activeTab === "calendario"
-                      ? "bg-white text-black font-semibold"
-                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                  }`}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${activeTab === "calendario"
+                    ? "bg-white text-black font-semibold"
+                    : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-4 h-4" />
@@ -542,11 +538,10 @@ export default function SellerLiveCodesPage() {
                     setActiveTab("configuracion");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full transition ${
-                    activeTab === "configuracion"
-                      ? "bg-white text-black font-semibold"
-                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                  }`}
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full transition ${activeTab === "configuracion"
+                    ? "bg-white text-black font-semibold"
+                    : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    }`}
                 >
                   <Settings className="w-4 h-4" />
                   <span>Mi Cuenta</span>
@@ -636,11 +631,10 @@ export default function SellerLiveCodesPage() {
           <nav className="space-y-1 text-sm font-medium overflow-y-auto flex-1 pr-1">
             <button
               onClick={() => setActiveTab("cuentas")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${
-                activeTab === "cuentas"
-                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
-              }`}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${activeTab === "cuentas"
+                ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                }`}
             >
               <div className="flex items-center gap-2.5">
                 <KeyRound className={`w-4 h-4 ${activeTab === "cuentas" ? "text-emerald-400" : "text-zinc-400"}`} />
@@ -653,11 +647,10 @@ export default function SellerLiveCodesPage() {
 
             <button
               onClick={() => setActiveTab("calendario")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${
-                activeTab === "calendario"
-                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
-              }`}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${activeTab === "calendario"
+                ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                }`}
             >
               <div className="flex items-center gap-2.5">
                 <Calendar className={`w-4 h-4 ${activeTab === "calendario" ? "text-emerald-400" : "text-zinc-400"}`} />
@@ -672,11 +665,10 @@ export default function SellerLiveCodesPage() {
 
             <button
               onClick={() => setActiveTab("configuracion")}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${
-                activeTab === "configuracion"
-                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
-              }`}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${activeTab === "configuracion"
+                ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                }`}
             >
               <Settings className={`w-4 h-4 ${activeTab === "configuracion" ? "text-emerald-400" : "text-zinc-400"}`} />
               <span>Mi Cuenta</span>
@@ -789,25 +781,22 @@ export default function SellerLiveCodesPage() {
         <div className="lg:hidden flex items-center gap-1.5 p-1 rounded-full bg-[#0D0D10] border border-white/[0.09] mb-5 overflow-x-auto no-scrollbar">
           <button
             onClick={() => setActiveTab("cuentas")}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
-              activeTab === "cuentas" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
-            }`}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${activeTab === "cuentas" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              }`}
           >
             Mis Cuentas ({assignedAccounts.length})
           </button>
           <button
             onClick={() => setActiveTab("calendario")}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
-              activeTab === "calendario" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
-            }`}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${activeTab === "calendario" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              }`}
           >
             Vencimientos
           </button>
           <button
             onClick={() => setActiveTab("configuracion")}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
-              activeTab === "configuracion" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
-            }`}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${activeTab === "configuracion" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              }`}
           >
             Mi Cuenta
           </button>
@@ -827,11 +816,11 @@ export default function SellerLiveCodesPage() {
               {activeTab === "cuentas" ? "Mis Cuentas Asignadas" : activeTab === "calendario" ? "Calendario de Vencimientos" : "Configuración de tu Cuenta"}
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              {activeTab === "cuentas" 
-                ? "Consulta tus cuentas o perfiles activos y extrae códigos al instante." 
+              {activeTab === "cuentas"
+                ? "Consulta tus cuentas o perfiles activos y extrae códigos al instante."
                 : activeTab === "calendario"
-                ? "Revisa cuándo vencen tus cuentas asignadas para renovarlas a tiempo."
-                : "Actualiza tus datos de revendedor y tu contraseña personal de acceso."}
+                  ? "Revisa cuándo vencen tus cuentas asignadas para renovarlas a tiempo."
+                  : "Actualiza tus datos de revendedor y tu contraseña personal de acceso."}
             </p>
           </div>
 
@@ -1107,7 +1096,12 @@ export default function SellerLiveCodesPage() {
                     <Tv className="w-3.5 h-3.5 text-blue-400" />
                   </div>
                   <div className="text-2xl font-bold text-slate-100 font-mono">
-                    {rawSellerAccounts.filter(a => !a.expirationDate || new Date(a.expirationDate) >= new Date()).length}
+                    {rawSellerAccounts.filter(a => {
+                      const exp = parseLocalDateOnly(a.expirationDate);
+                      const todayStart = new Date();
+                      todayStart.setHours(0, 0, 0, 0);
+                      return !exp || exp >= todayStart;
+                    }).length}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">Operando normalmente</div>
                 </div>
@@ -1182,24 +1176,22 @@ export default function SellerLiveCodesPage() {
                       <div
                         key={cell.dateStr}
                         onClick={() => setSelectedCalendarDate(cell.dateStr)}
-                        className={`min-h-[70px] sm:min-h-[85px] p-2 flex flex-col justify-between transition cursor-pointer select-none relative ${
-                          hasExpiring
-                            ? "bg-[#E50914] text-white border-2 border-red-500 shadow-md shadow-red-950/70 font-black scale-[1.01]"
-                            : isSelected
+                        className={`min-h-[70px] sm:min-h-[85px] p-2 flex flex-col justify-between transition cursor-pointer select-none relative ${hasExpiring
+                          ? "bg-[#E50914] text-white border-2 border-red-500 shadow-md shadow-red-950/70 font-black scale-[1.01]"
+                          : isSelected
                             ? "bg-[#221214] ring-2 ring-[#E50914] text-white"
                             : "bg-[#141414] hover:bg-[#1e1e1e] text-zinc-300"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className={`text-xs font-mono font-black ${
-                            hasExpiring 
-                              ? "text-white text-sm" 
-                              : isToday 
-                              ? "w-5 h-5 rounded-full bg-[#E50914] text-white flex items-center justify-center text-[11px]" 
-                              : isSelected 
-                              ? "text-[#E50914]" 
-                              : "text-zinc-300"
-                          }`}>
+                          <span className={`text-xs font-mono font-black ${hasExpiring
+                            ? "text-white text-sm"
+                            : isToday
+                              ? "w-5 h-5 rounded-full bg-[#E50914] text-white flex items-center justify-center text-[11px]"
+                              : isSelected
+                                ? "text-[#E50914]"
+                                : "text-zinc-300"
+                            }`}>
                             {cell.dayNumber}
                           </span>
 
@@ -1254,7 +1246,10 @@ export default function SellerLiveCodesPage() {
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                         {dayAccounts.map((acc) => {
-                          const isExpired = new Date(acc.expirationDate) < new Date();
+                          const expDateObj = parseLocalDateOnly(acc.expirationDate);
+                          const todayStart = new Date();
+                          todayStart.setHours(0, 0, 0, 0);
+                          const isExpired = Boolean(expDateObj && expDateObj < todayStart);
 
                           return (
                             <div
@@ -1428,11 +1423,10 @@ export default function SellerLiveCodesPage() {
                                   <div className="flex items-center gap-1 shrink-0">
                                     {acc.assignmentLabel && (
                                       <span
-                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
-                                          (acc.assignmentLabel.startsWith("Perfil") || acc.assignmentLabel.startsWith("Pantalla"))
-                                            ? "bg-indigo-950/80 text-indigo-300 border border-indigo-500/40"
-                                            : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/25"
-                                        }`}
+                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${(acc.assignmentLabel.startsWith("Perfil") || acc.assignmentLabel.startsWith("Pantalla"))
+                                          ? "bg-indigo-950/80 text-indigo-300 border border-indigo-500/40"
+                                          : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/25"
+                                          }`}
                                       >
                                         {(acc.assignmentLabel.startsWith("Perfil") || acc.assignmentLabel.startsWith("Pantalla")) && <Monitor className="w-2.5 h-2.5" />}
                                         <span>{acc.assignmentLabel}</span>
@@ -1473,8 +1467,8 @@ export default function SellerLiveCodesPage() {
                           >
                             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAllCards ? "rotate-180" : ""}`} />
                             <span>
-                              {showAllCards 
-                                ? "Mostrar solo 4 cuentas" 
+                              {showAllCards
+                                ? "Mostrar solo 4 cuentas"
                                 : `Ver todas las cuentas (${filteredAccounts.length})`}
                             </span>
                           </button>
