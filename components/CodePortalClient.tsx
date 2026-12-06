@@ -19,6 +19,13 @@ import {
 } from "lucide-react";
 import { getCurrentUser, checkAccountAuthorization, getSessionToken, SystemUser } from "@/lib/account-manager";
 import { createPendingCodeRequestFirestore } from "@/lib/firebase/firestore-service";
+import { cleanAccountEmail } from "@/lib/security";
+import {
+  CodeRepeatGuard,
+  appendCodeToRepeatGuard,
+  applyRepeatGuardParams,
+  extractCodeTimestampMs
+} from "@/lib/code-query-filters";
 
 interface CodePagePortalProps {
   actionType: "actualizar" | "temporal" | "login_code" | "login_confirm" | "reset_password" | "verification_code" | "actualizar_hogar" | "acceso_temporal";
@@ -47,7 +54,7 @@ export default function CodePortalClient({
   const [currentUser, setCurrentUserState] = useState<SystemUser | null>(null);
   const requestGenRef = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
-  const ignoreCodeRef = React.useRef<string>("");
+  const repeatGuardRef = React.useRef<CodeRepeatGuard | null>(null);
 
   useEffect(() => {
     setCurrentUserState(getCurrentUser());
@@ -86,7 +93,7 @@ export default function CodePortalClient({
   useEffect(() => {
     if (!isWaiting || !email) return;
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = cleanAccountEmail(email);
     const myGen = ++requestGenRef.current;
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
@@ -107,9 +114,7 @@ export default function CodePortalClient({
           auth: token || "",
           t: String(Date.now())
         });
-        if (ignoreCodeRef.current) {
-          params.set("ignoreCode", ignoreCodeRef.current);
-        }
+        applyRepeatGuardParams(params, repeatGuardRef.current, cleanEmail, actionType);
         const res = await fetch(
           `/api/codes/check?${params.toString()}`,
           {
@@ -121,10 +126,17 @@ export default function CodePortalClient({
         );
         if (res.ok && !controller.signal.aborted && requestGenRef.current === myGen) {
           const json = await res.json();
-          const returnedEmail = json?.email ? String(json.email).toLowerCase().trim() : cleanEmail;
+          const returnedEmail = json?.email ? cleanAccountEmail(String(json.email)) : cleanEmail;
           if (json.success && json.code && returnedEmail === cleanEmail && isMounted) {
             const clean = cleanCodeDisplay(json.code);
             if (clean) {
+              repeatGuardRef.current = appendCodeToRepeatGuard(
+                repeatGuardRef.current,
+                cleanEmail,
+                json.actionType || actionType,
+                clean,
+                extractCodeTimestampMs(json.receivedAt, json.timestamp) || Date.now()
+              );
               setReceivedCode(clean);
               setIsWaiting(false);
               return;
@@ -182,19 +194,31 @@ export default function CodePortalClient({
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = cleanAccountEmail(email);
     if (!cleanEmail || !cleanEmail.includes("@")) return;
 
     const user = getCurrentUser();
     const authCheck = checkAccountAuthorization(cleanEmail, user);
     if (!authCheck.authorized) {
       setAuthError(authCheck.reason || "No estás autorizado para consultar códigos de esta cuenta.");
+      repeatGuardRef.current = null;
       setIsWaiting(false);
       setReceivedCode(null);
       return;
     }
 
-    ignoreCodeRef.current = receivedCode ? receivedCode.trim() : "";
+    if (repeatGuardRef.current && repeatGuardRef.current.email !== cleanEmail) {
+      repeatGuardRef.current = null;
+    }
+    if (receivedCode) {
+      repeatGuardRef.current = appendCodeToRepeatGuard(
+        repeatGuardRef.current,
+        cleanEmail,
+        actionType,
+        receivedCode.trim(),
+        0
+      );
+    }
     setReceivedCode(null);
     setCopied(false);
     setIsWaiting(true);
@@ -323,7 +347,9 @@ export default function CodePortalClient({
                     onChange={(e) => {
                       requestGenRef.current += 1;
                       if (abortRef.current) abortRef.current.abort();
-                      ignoreCodeRef.current = "";
+                      if (cleanAccountEmail(e.target.value) !== repeatGuardRef.current?.email) {
+                        repeatGuardRef.current = null;
+                      }
                       setIsWaiting(false);
                       setReceivedCode(null);
                       setAuthError(null);

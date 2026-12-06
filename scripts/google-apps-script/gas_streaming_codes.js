@@ -34,6 +34,7 @@ function doGet(e) {
     const email = (e && e.parameter && e.parameter.email) ? e.parameter.email.trim().toLowerCase() : "";
     const rawActionType = (e && e.parameter && e.parameter.actionType) ? e.parameter.actionType.trim().toLowerCase() : "login_code";
     const ignoreCode = (e && e.parameter && e.parameter.ignoreCode) ? String(e.parameter.ignoreCode).trim() : "";
+    const ignoreCodes = (e && e.parameter && e.parameter.ignoreCodes) ? String(e.parameter.ignoreCodes).trim() : "";
     const minTimestamp = (e && e.parameter && e.parameter.minTimestamp) ? Number(e.parameter.minTimestamp) : 0;
 
     if (!email) {
@@ -43,7 +44,7 @@ function doGet(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    const result = buscarCodigoNetflix(email, rawActionType, ignoreCode, minTimestamp);
+    const result = buscarCodigoNetflix(email, rawActionType, ignoreCode, minTimestamp, ignoreCodes);
     return ContentService.createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -96,7 +97,7 @@ function obtenerQueryKeywords(action) {
 /**
  * Busca correos en Gmail para el correo objetivo y la acción solicitada
  */
-function buscarCodigoNetflix(targetEmail, rawActionType, ignoreCode, minTimestamp) {
+function buscarCodigoNetflix(targetEmail, rawActionType, ignoreCode, minTimestamp, ignoreCodes) {
   const cleanTarget = targetEmail.trim().toLowerCase();
   const action = normalizarAccion(rawActionType);
   const isNumberAction = (action === "login_code" || action === "verification_code");
@@ -145,7 +146,7 @@ function buscarCodigoNetflix(targetEmail, rawActionType, ignoreCode, minTimestam
   // Ordenar los hilos por fecha del último mensaje descendente
   threads.sort((a, b) => b.getLastMessageDate().getTime() - a.getLastMessageDate().getTime());
 
-  return procesarHilosNetflix(threads, cleanTarget, action, ignoreCode, minTimestamp);
+  return procesarHilosNetflix(threads, cleanTarget, action, ignoreCode, minTimestamp, ignoreCodes);
 }
 
 function escapeRegExpGas(str) {
@@ -162,7 +163,7 @@ function contieneCorreoExacto(text, targetEmail) {
 /**
  * Procesa los mensajes de los hilos encontrados y extrae el resultado exacto
  */
-function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode, minTimestamp) {
+function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode, minTimestamp, ignoreCodes) {
   const allMessages = [];
   for (let i = 0; i < threads.length; i++) {
     const msgs = threads[i].getMessages();
@@ -180,7 +181,17 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode,
   
   // Para enlaces: hasta 24 horas de vigencia. Para números: estrictamente 30 minutos (los códigos OTP expiran en 15 min)
   const MAX_AGE_MS = isNumberCode ? (30 * 60 * 1000) : (24 * 60 * 60 * 1000);
-  const cleanIgnore = ignoreCode ? String(ignoreCode).trim() : "";
+  const ignoredCodesMap = {};
+  if (ignoreCodes) {
+    String(ignoreCodes).split(",").forEach(function(item) {
+      const cleaned = String(item).trim();
+      if (cleaned) ignoredCodesMap[cleaned] = true;
+    });
+  }
+  if (ignoreCode) {
+    const cleanSingle = String(ignoreCode).trim();
+    if (cleanSingle) ignoredCodesMap[cleanSingle] = true;
+  }
   const minTs = minTimestamp && !isNaN(Number(minTimestamp)) ? Number(minTimestamp) : 0;
 
   const cleanTarget = targetEmail.trim().toLowerCase();
@@ -232,7 +243,7 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode,
     const codeOrLink = extraerPorAccionNetflix(subject, body, htmlBody, requestedAction);
     if (codeOrLink) {
       const finalCode = (typeof codeOrLink === "object" && codeOrLink.code) ? codeOrLink.code : codeOrLink;
-      if (cleanIgnore && String(finalCode).trim() === cleanIgnore) {
+      if (ignoredCodesMap[String(finalCode).trim()]) {
         continue;
       }
       const finalAction = (typeof codeOrLink === "object" && codeOrLink.action) ? codeOrLink.action : requestedAction;

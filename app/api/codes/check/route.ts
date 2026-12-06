@@ -10,6 +10,7 @@ import {
   sanitizeStreamingLink
 } from "@/lib/security";
 import { getRecentCodeFromFirestore } from "@/lib/firebase/firestore-service";
+import { parseIgnoredCodes } from "@/lib/code-query-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,8 @@ export async function GET(req: NextRequest) {
   const rawEmail = searchParams.get("email");
   const rawActionType = searchParams.get("actionType") || "login_code";
   const ignoreCode = (searchParams.get("ignoreCode") || "").trim();
+  const rawIgnoreCodes = (searchParams.get("ignoreCodes") || "").trim();
+  const ignoredSet = parseIgnoredCodes(ignoreCode, rawIgnoreCodes);
   const minTimestampRaw = Number(searchParams.get("minTimestamp") || "0");
   const minTimestamp = Number.isFinite(minTimestampRaw) && minTimestampRaw > 0 ? minTimestampRaw : 0;
 
@@ -152,6 +155,7 @@ export async function GET(req: NextRequest) {
       t: String(Date.now())
     });
     if (ignoreCode) gasParams.set("ignoreCode", ignoreCode);
+    if (rawIgnoreCodes) gasParams.set("ignoreCodes", rawIgnoreCodes);
     if (minTimestamp > 0) gasParams.set("minTimestamp", String(minTimestamp));
 
     const gasRes = await fetch(
@@ -182,7 +186,7 @@ export async function GET(req: NextRequest) {
         let finalCode = String(gasData.code).trim();
         const msgTimeMs = gasData.receivedAt ? new Date(gasData.receivedAt).getTime() : 0;
         const isIgnoredOld =
-          (ignoreCode && finalCode === ignoreCode) ||
+          ignoredSet.has(finalCode) ||
           (minTimestamp > 0 && msgTimeMs > 0 && msgTimeMs <= minTimestamp);
 
         if (!isIgnoredOld) {
@@ -248,10 +252,11 @@ export async function GET(req: NextRequest) {
       : (gasErr?.message || null);
   }
 
-  // 3. Fallback a Cloud Firestore (solo si no está excluido por ignoreCode / minTimestamp)
+  // 3. Fallback a Cloud Firestore (solo si no está excluido por ignoreCode / ignoreCodes / minTimestamp)
   try {
     const firestoreCode = await getRecentCodeFromFirestore(cleanEmail, actionType, {
       ignoreCode: ignoreCode || undefined,
+      ignoreCodes: rawIgnoreCodes || undefined,
       minTimestamp: minTimestamp || undefined
     });
     if (firestoreCode && firestoreCode.extracted_code) {
@@ -260,7 +265,7 @@ export async function GET(req: NextRequest) {
 
       if (isLink && codeIsUrl) {
         const verified = sanitizeStreamingLink(codeValue);
-        if (verified && !verified.includes("URL_LOGO") && !verified.includes("/browse?") && verified !== ignoreCode) {
+        if (verified && !verified.includes("URL_LOGO") && !verified.includes("/browse?") && !ignoredSet.has(verified)) {
           return NextResponse.json({
             success: true,
             code: verified,
@@ -278,7 +283,7 @@ export async function GET(req: NextRequest) {
             ? /^\d{6}$/.test(codeValue)
             : (/^\d{4}$/.test(codeValue) || /^\d{6}$/.test(codeValue));
 
-        if (isValidNum && codeValue !== ignoreCode) {
+        if (isValidNum && !ignoredSet.has(codeValue)) {
           return NextResponse.json({
             success: true,
             code: codeValue,
@@ -311,7 +316,7 @@ export async function GET(req: NextRequest) {
         cached.actionType === actionType ||
         normalizeActionType(cached.actionType) === actionType;
       const isFresh = (now - cached.timestamp) <= MAX_CODE_AGE_MS;
-      const notIgnored = (!ignoreCode || cached.code.trim() !== ignoreCode) &&
+      const notIgnored = !ignoredSet.has(cached.code.trim()) &&
         (!minTimestamp || cached.timestamp > minTimestamp);
       const codeIsUrl = cached.code.startsWith("http://") || cached.code.startsWith("https://");
 
@@ -329,7 +334,7 @@ export async function GET(req: NextRequest) {
       if (isMatchingAction && isFresh && isCacheContentValid && notIgnored) {
         if ((isLink || isAuto) && codeIsUrl) {
           const safeLink = sanitizeStreamingLink(cached.code);
-          if (safeLink && safeLink !== ignoreCode) {
+          if (safeLink && !ignoredSet.has(safeLink)) {
             const resolvedAction = cached.actionType || (safeLink.includes("household") ? "actualizar_hogar" : safeLink.includes("travel") ? "acceso_temporal" : "reset_password");
             return NextResponse.json({
               success: true,
@@ -361,7 +366,7 @@ export async function GET(req: NextRequest) {
     success: false,
     code: null,
     email: cleanEmail,
-    message: ignoreCode
+    message: ignoredSet.size > 0
       ? `Aún no llega un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el código en Netflix y espera unos segundos.`
       : (gasErrorMessage || `No se encontró ningún correo reciente para '${cleanEmail}'. Solicita el código desde Netflix primero.`)
   }, { headers: noCacheHeaders });

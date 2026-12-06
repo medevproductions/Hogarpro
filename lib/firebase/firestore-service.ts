@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "./config";
 import type { StoredStreamingAccount, SystemUser, SaleRecord, ExpenseRecord } from "@/lib/account-manager";
+import { parseIgnoredCodes } from "@/lib/code-query-filters";
 
 export interface FirestoreCodeRequest {
   id?: string;
@@ -154,7 +155,7 @@ export async function getPendingCodeRequestsFirestore(minutes: number = 15): Pro
 export async function getRecentCodeFromFirestore(
   accountEmail: string,
   actionType?: string,
-  options?: { ignoreCode?: string; minTimestamp?: number }
+  options?: { ignoreCode?: string; ignoreCodes?: string | string[]; minTimestamp?: number }
 ): Promise<FirestoreCodeRequest | null> {
   if (!db || !isFirebaseConfigured()) {
     return null;
@@ -176,7 +177,10 @@ export async function getRecentCodeFromFirestore(
     const now = Date.now();
     const isLinkReq = actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password";
     const MAX_AGE_MS = isLinkReq ? (24 * 60 * 60 * 1000) : (15 * 60 * 1000);
-    const ignoreCode = options?.ignoreCode ? String(options.ignoreCode).trim() : "";
+    const rawIgnoreCodes = Array.isArray(options?.ignoreCodes)
+      ? options.ignoreCodes.join(",")
+      : options?.ignoreCodes;
+    const ignoredSet = parseIgnoredCodes(options?.ignoreCode, rawIgnoreCodes);
     const minTimestamp = options?.minTimestamp && Number.isFinite(options.minTimestamp) ? options.minTimestamp : 0;
 
     const sorted = snapshot.docs
@@ -191,7 +195,7 @@ export async function getRecentCodeFromFirestore(
       if (!r.extracted_code || r.status !== "completado") return false;
       const codeStr = String(r.extracted_code).trim();
 
-      if (ignoreCode && codeStr === ignoreCode) {
+      if (ignoredSet.has(codeStr)) {
         return false;
       }
 

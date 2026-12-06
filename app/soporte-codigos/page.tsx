@@ -45,6 +45,12 @@ import {
 } from "@/lib/account-manager";
 import { cleanAccountEmail } from "@/lib/security";
 import { authenticateWithFirebase } from "@/lib/firebase/auth-service";
+import {
+  CodeRepeatGuard,
+  appendCodeToRepeatGuard,
+  applyRepeatGuardParams,
+  extractCodeTimestampMs
+} from "@/lib/code-query-filters";
 
 type ActionType = "auto" | "actualizar_hogar" | "acceso_temporal" | "login_code" | "verification_code" | "reset_password";
 
@@ -131,6 +137,7 @@ export default function SoporteCodigosPage() {
   const searchIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
+  const repeatGuardRef = useRef<CodeRepeatGuard | null>(null);
 
   // Autocomplete Suggestions State (Debounce 1 segundo)
   const [suggestions, setSuggestions] = useState<StoredStreamingAccount[]>([]);
@@ -279,6 +286,7 @@ export default function SoporteCodigosPage() {
     setCurrentUser(null);
     setCurrentUserState(null);
     setResult(null);
+    repeatGuardRef.current = null;
     setIsSearching(false);
     setEmail("");
   };
@@ -289,6 +297,9 @@ export default function SoporteCodigosPage() {
     setIsSearching(false);
     setEmail(val);
     setResult(null);
+    if (cleanAccountEmail(val) !== repeatGuardRef.current?.email) {
+      repeatGuardRef.current = null;
+    }
 
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
@@ -323,6 +334,9 @@ export default function SoporteCodigosPage() {
     setSuggestions([]);
     setShowSuggestions(false);
     setResult(null);
+    if (clean !== repeatGuardRef.current?.email) {
+      repeatGuardRef.current = null;
+    }
   };
 
   // Consulta de Código
@@ -356,8 +370,8 @@ export default function SoporteCodigosPage() {
       return;
     }
 
-    // Si el usuario ya tenía un código mostrado para este mismo correo/acción y vuelve a buscar,
-    // ignorar ese código anterior para esperar el 2do o 3er código nuevo en Gmail.
+    // Si el usuario ya tenía un código mostrado o una espera repetida en curso para este mismo correo/acción,
+    // ignorar todo el historial previo y exigir un correo posterior en Gmail/Firestore.
     const previousVisibleCode =
       options?.ignoreCode ??
       (result?.success &&
@@ -366,6 +380,19 @@ export default function SoporteCodigosPage() {
       (!result.actionType || result.actionType === selectedAction || selectedAction === "auto")
         ? result.code
         : undefined);
+
+    if (repeatGuardRef.current && repeatGuardRef.current.email !== cleanEmail) {
+      repeatGuardRef.current = null;
+    }
+    if (previousVisibleCode) {
+      repeatGuardRef.current = appendCodeToRepeatGuard(
+        repeatGuardRef.current,
+        cleanEmail,
+        result?.actionType || selectedAction,
+        previousVisibleCode,
+        0
+      );
+    }
 
     const mySearchId = ++searchIdRef.current;
     const controller = new AbortController();
@@ -401,9 +428,13 @@ export default function SoporteCodigosPage() {
           auth: sessionToken,
           t: String(Date.now())
         });
-        if (previousVisibleCode) {
-          queryParams.set("ignoreCode", previousVisibleCode);
-        }
+        applyRepeatGuardParams(
+          queryParams,
+          repeatGuardRef.current,
+          cleanEmail,
+          selectedAction,
+          previousVisibleCode
+        );
 
         const res = await fetch(
           `/api/codes/check?${queryParams.toString()}`,
@@ -433,6 +464,14 @@ export default function SoporteCodigosPage() {
         if (res.ok && data && data.success && data.code) {
           const finalCode = String(data.code).trim();
           const isUrl = finalCode.startsWith("http://") || finalCode.startsWith("https://");
+          const msgTs = extractCodeTimestampMs(data.receivedAt, data.timestamp) || Date.now();
+          repeatGuardRef.current = appendCodeToRepeatGuard(
+            repeatGuardRef.current,
+            cleanEmail,
+            data.actionType || selectedAction,
+            finalCode,
+            msgTs
+          );
           setResult({
             success: true,
             code: finalCode,
@@ -507,11 +546,17 @@ export default function SoporteCodigosPage() {
           pollingRef.current = null;
         }
         if (status === "pending" && searchIdRef.current === mySearchId) {
+          const waitingForNewCode = Boolean(
+            previousVisibleCode ||
+            (repeatGuardRef.current &&
+              repeatGuardRef.current.email === cleanEmail &&
+              repeatGuardRef.current.ignoreCodes.length > 0)
+          );
           setIsSearching(false);
           setResult({
             success: false,
             email: cleanEmail,
-            message: previousVisibleCode
+            message: waitingForNewCode
               ? `Aún no se detecta un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo código en Netflix y pulsa "Volver a intentar".`
               : `Aún no se ha detectado el correo de Netflix para '${cleanEmail}'. Ve a tu pantalla de Netflix, presiona la opción para enviar el código/enlace y vuelve a buscar en unos segundos.`
           });
@@ -796,6 +841,9 @@ export default function SoporteCodigosPage() {
                         onClick={() => {
                           cancelActiveSearch();
                           setIsSearching(false);
+                          if (opt.id !== selectedAction) {
+                            repeatGuardRef.current = null;
+                          }
                           setSelectedAction(opt.id);
                           setResult(null);
                         }}
@@ -952,7 +1000,11 @@ export default function SoporteCodigosPage() {
                             cancelActiveSearch();
                             setIsSearching(false);
                             setResult(null);
-                            setEmail(`${prefix.trim()}${dom}`);
+                            const nextEmail = `${prefix.trim()}${dom}`;
+                            if (cleanAccountEmail(nextEmail) !== repeatGuardRef.current?.email) {
+                              repeatGuardRef.current = null;
+                            }
+                            setEmail(nextEmail);
                           }
                         }}
                         className="text-[10px] sm:text-[11px] px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer"
