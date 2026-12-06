@@ -59,10 +59,10 @@ export default function HogarProEmailInput({
         placeholder={placeholder}
         value={prefix}
         onChange={handleChange}
-        className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-32 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+        className="w-full bg-[#09090B] border border-white/10 rounded-xl pl-10 pr-32 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
       />
 
-      <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 text-xs font-mono select-none pointer-events-none">
+      <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 text-xs font-mono select-none pointer-events-none">
         <span>@hogarpro.com</span>
       </div>
     </div>

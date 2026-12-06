@@ -49,51 +49,52 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#0B0E14] text-slate-100 flex flex-col justify-between px-3.5 py-4 sm:p-8 relative selection:bg-rose-500/30 selection:text-rose-200">
-      {/* Ambient eye-friendly backdrop */}
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#060607] text-zinc-100 flex flex-col justify-between px-4 py-5 sm:p-8 relative selection:bg-emerald-400/25 selection:text-emerald-200">
+      {/* Minimalist backdrop */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden select-none">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[700px] h-[300px] sm:h-[350px] bg-gradient-to-b from-blue-900/10 via-transparent to-transparent blur-3xl opacity-60" />
+        <div className="absolute inset-0 shp-grid-bg opacity-50 [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_75%)]" />
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[650px] h-[300px] bg-emerald-400/[0.06] blur-[110px]" />
       </div>
 
-      <header className="relative z-10 w-full max-w-sm sm:max-w-md mx-auto flex items-center justify-between py-2 text-xs">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-slate-400 hover:text-slate-200 transition font-medium">
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Volver al Inicio</span>
+      <header className="relative z-10 w-full max-w-md mx-auto flex items-center justify-between py-2 text-xs">
+        <Link href="/" className="shp-pill-secondary px-3 py-1.5 text-xs">
+          <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+          <span>Inicio</span>
         </Link>
-        <span className="text-slate-500 font-medium text-[11px] sm:text-xs">Plataforma HogarPro</span>
+        <span className="text-zinc-500 font-medium text-[11px] sm:text-xs">HogarPro Cloud</span>
       </header>
 
-      <main className="relative z-10 w-full max-w-sm sm:max-w-md mx-auto my-auto py-4 sm:py-6">
-        <div className="text-center mb-5 sm:mb-6">
-          <Link href="/" className="inline-flex items-center gap-2.5 mb-2.5 group">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-rose-600 to-rose-700 flex items-center justify-center shadow-sm">
-              <Tv className="w-5 h-5 text-white" />
+      <main className="relative z-10 w-full max-w-md mx-auto my-auto py-6 shp-animate-in">
+        <div className="text-center mb-6">
+          <Link href="/" className="inline-flex items-center gap-2.5 mb-3 group">
+            <div className="w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+              <Tv className="w-5 h-5" />
             </div>
-            <span className="text-xl font-bold tracking-tight text-slate-100">
-              HOGAR<span className="text-rose-500">PRO</span>
+            <span className="text-xl font-bold tracking-tight text-white">
+              HogarPro
             </span>
           </Link>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100">Iniciar Sesión</h1>
-          <p className="text-xs text-slate-400 mt-1 max-w-xs sm:max-w-none mx-auto leading-relaxed">
-            Plataforma unificada de gestión de cuentas y terminal en vivo
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-white">Iniciar Sesión</h1>
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-xs sm:max-w-none mx-auto leading-relaxed">
+            Acceso minimalista unificado para revendedores y administración
           </p>
         </div>
 
-        {/* Fluent Segmented Role Switcher */}
-        <div className="mb-4 sm:mb-5 p-1 bg-[#0E121B] border border-slate-800 rounded-xl grid grid-cols-2 gap-1">
+        {/* Minimalist Pill Role Switcher */}
+        <div className="mb-5 p-1 bg-[#0D0D10] border border-white/10 rounded-full grid grid-cols-2 gap-1">
           <button
             type="button"
             onClick={() => {
               setLoginRole("seller");
               setError(null);
             }}
-            className={`py-2 px-1 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`py-2 px-2 text-xs font-semibold rounded-full transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               loginRole === "seller"
-                ? "bg-[#1C2433] text-slate-100 shadow-sm border border-slate-700/60"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
-            <User className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+            <User className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Revendedor</span>
           </button>
           <button
@@ -102,32 +103,32 @@ export default function LoginPage() {
               setLoginRole("admin");
               setError(null);
             }}
-            className={`py-2 px-1 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`py-2 px-2 text-xs font-semibold rounded-full transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               loginRole === "admin"
-                ? "bg-[#1C2433] text-slate-100 shadow-sm border border-slate-700/60"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Shield className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+            <Shield className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Administrador</span>
           </button>
         </div>
 
         {/* Form Container */}
-        <div className="bg-[#121722]/95 border border-slate-800/80 rounded-2xl p-4 sm:p-7 backdrop-blur-xl shadow-xl">
+        <div className="bg-[#0D0D10]/95 border border-white/[0.12] rounded-3xl p-5 sm:p-7 backdrop-blur-xl shadow-2xl">
           <form onSubmit={handleLogin} className="space-y-4">
             {error && (
-              <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/50 text-rose-200 text-xs flex items-start gap-2.5">
+              <div className="p-3 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
                 <span className="leading-snug">{error}</span>
               </div>
             )}
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                 {loginRole === "admin" ? "Correo de Administrador" : "Usuario o Correo"}
               </label>
               <div className="relative">
-                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">
+                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                   <Mail className="w-4 h-4" />
                 </div>
                 <input
@@ -136,19 +137,19 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={loginRole === "admin" ? "admin@hogarpro.com" : "usuario o usuario@hogarpro.com"}
                   required
-                  className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+                  className="w-full shp-input pl-10 pr-3.5 py-2.5 text-sm placeholder-zinc-500 font-sans"
                 />
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-medium text-slate-300">
+                <label className="block text-xs font-medium text-zinc-300">
                   Contraseña
                 </label>
               </div>
               <div className="relative">
-                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">
+                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
@@ -157,7 +158,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+                  className="w-full shp-input pl-10 pr-3.5 py-2.5 text-sm placeholder-zinc-500 font-sans"
                 />
               </div>
             </div>
@@ -165,10 +166,10 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-2.5 sm:py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white font-semibold text-xs sm:text-sm shadow-md shadow-rose-950/40 flex items-center justify-center gap-2 transition-all transform active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+              className="w-full mt-2 py-3 px-5 shp-pill-primary text-sm disabled:opacity-45 cursor-pointer"
             >
               {loading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               ) : (
                 <>
                   <span>Acceder al Panel</span>
@@ -180,8 +181,8 @@ export default function LoginPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 w-full max-w-sm sm:max-w-md mx-auto py-3 text-center">
-        <p className="text-xs text-slate-500">
+      <footer className="relative z-10 w-full max-w-md mx-auto py-3 text-center">
+        <p className="text-xs text-zinc-500">
           HogarPro Cloud © {new Date().getFullYear()}
         </p>
       </footer>

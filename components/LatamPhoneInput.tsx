@@ -121,33 +121,33 @@ export default function LatamPhoneInput({
           type="button"
           disabled={disabled}
           onClick={() => setIsOpen((prev) => !prev)}
-          className="flex items-center gap-1.5 px-3 py-2.5 bg-[#0E121B] border border-slate-800 border-r-0 rounded-l-xl text-sm font-medium text-slate-100 hover:bg-[#141A25] focus:outline-none transition select-none disabled:opacity-50"
+          className="flex items-center gap-1.5 px-3 py-2.5 bg-[#09090B] border border-white/10 border-r-0 rounded-l-xl text-sm font-medium text-zinc-100 hover:bg-[#121216] focus:outline-none transition select-none disabled:opacity-50"
           title={`${selectedCountry.name} (${selectedCountry.dialCode})`}
         >
           <span className="text-lg leading-none">{selectedCountry.flag}</span>
-          <span className="text-xs font-semibold text-slate-300 font-mono">{selectedCountry.dialCode}</span>
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          <span className="text-xs font-semibold text-zinc-300 font-mono">{selectedCountry.dialCode}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
         </button>
 
         {isOpen && (
-          <div className="absolute top-full left-0 mt-1.5 w-64 max-h-72 bg-[#121722] border border-slate-800 rounded-xl shadow-xl z-50 overflow-hidden flex flex-col backdrop-blur-xl animate-in fade-in duration-150">
-            <div className="p-2 border-b border-slate-800 bg-[#0E121B] sticky top-0">
+          <div className="absolute top-full left-0 mt-1.5 w-64 max-h-72 bg-[#0D0D10] border border-white/15 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col backdrop-blur-xl animate-in fade-in duration-150">
+            <div className="p-2 border-b border-white/10 bg-[#09090B] sticky top-0">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
                 <input
                   type="text"
                   autoFocus
                   placeholder="Buscar país o +código..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-[#182030] border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  className="w-full bg-[#141418] border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/40"
                 />
               </div>
             </div>
 
-            <div className="overflow-y-auto divide-y divide-slate-800 flex-1 py-1">
+            <div className="overflow-y-auto divide-y divide-white/[0.06] flex-1 py-1">
               {filteredCountries.length === 0 ? (
-                <div className="p-3 text-center text-xs text-slate-400">No se encontraron países</div>
+                <div className="p-3 text-center text-xs text-zinc-400">No se encontraron países</div>
               ) : (
                 filteredCountries.map((country) => {
                   const isSelected = country.code === selectedCountry.code;
@@ -158,15 +158,15 @@ export default function LatamPhoneInput({
                       onClick={() => handleSelectCountry(country)}
                       className={`w-full px-3 py-2 flex items-center justify-between text-left text-xs transition ${
                         isSelected
-                          ? "bg-blue-500/15 text-blue-300 font-semibold"
-                          : "text-slate-300 hover:bg-[#182030] hover:text-white"
+                          ? "bg-white/10 text-white font-semibold"
+                          : "text-zinc-300 hover:bg-white/[0.05] hover:text-white"
                       }`}
                     >
                       <div className="flex items-center gap-2 truncate pr-2">
                         <span className="text-base leading-none">{country.flag}</span>
                         <span className="truncate">{country.name}</span>
                       </div>
-                      <span className="text-slate-400 font-mono text-[11px] font-semibold shrink-0">
+                      <span className="text-zinc-400 font-mono text-[11px] font-semibold shrink-0">
                         {country.dialCode}
                       </span>
                     </button>
@@ -185,7 +185,7 @@ export default function LatamPhoneInput({
         placeholder={placeholder}
         value={localNumber}
         onChange={handleLocalNumberChange}
-        className="w-full bg-[#0E121B] border border-slate-800 rounded-r-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+        className="w-full bg-[#09090B] border border-white/10 rounded-r-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
       />
     </div>
   );

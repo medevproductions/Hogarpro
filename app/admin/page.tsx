@@ -48,39 +48,40 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] flex flex-col justify-between p-4 sm:p-8 relative selection:bg-rose-500/30 selection:text-rose-200">
-      {/* Fluent soft ambient glow */}
+    <div className="min-h-screen bg-[#060607] text-zinc-100 flex flex-col justify-between p-4 sm:p-8 relative selection:bg-emerald-400/25 selection:text-emerald-200">
+      {/* Minimalist backdrop */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[650px] h-[350px] bg-gradient-to-b from-slate-800/20 via-transparent to-transparent blur-3xl opacity-70" />
+        <div className="absolute inset-0 shp-grid-bg opacity-50 [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_75%)]" />
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[650px] h-[300px] bg-emerald-400/[0.06] blur-[110px]" />
       </div>
 
       <header className="relative z-10 w-full max-w-md mx-auto flex items-center justify-between py-2">
-        <Link href="/" className="inline-flex items-center gap-2 text-xs text-slate-400 hover:text-slate-200 transition font-medium">
-          <ArrowLeft className="w-4 h-4" />
-          <span>Volver al Inicio</span>
+        <Link href="/" className="shp-pill-secondary px-3 py-1.5 text-xs">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Inicio</span>
         </Link>
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/60 border border-slate-700/60 text-slate-300 text-xs font-medium">
-          <Shield className="w-3.5 h-3.5 text-blue-400" />
-          <span>Seguridad Admin</span>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300 text-xs font-medium">
+          <Shield className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Administración</span>
         </div>
       </header>
 
-      <main className="relative z-10 w-full max-w-md mx-auto my-auto py-8">
+      <main className="relative z-10 w-full max-w-md mx-auto my-auto py-8 shp-animate-in">
         <div className="text-center mb-6">
-          <div className="inline-flex w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 items-center justify-center mb-3 shadow-md">
-            <Tv className="w-6 h-6 text-rose-500" />
+          <div className="inline-flex w-12 h-12 rounded-2xl bg-white text-black items-center justify-center mb-3.5 shadow-sm">
+            <Tv className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-white">
             Acceso Administrativo
           </h1>
-          <p className="text-sm text-slate-400 mt-1.5">
-            Ingreso centralizado a métricas, finanzas y asignación de cuentas
+          <p className="text-sm text-zinc-400 mt-1.5">
+            Ingreso centralizado a inventario, finanzas mensuales y revendedores
           </p>
         </div>
 
-        <div className="bg-[#121722]/90 border border-slate-800/80 rounded-2xl p-6 sm:p-8 shadow-xl backdrop-blur-xl">
+        <div className="bg-[#0D0D10]/95 border border-white/[0.12] rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl">
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-950/40 border border-rose-800/50 text-rose-200 text-xs flex items-start gap-2.5">
+            <div className="mb-5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span className="leading-relaxed">{error}</span>
             </div>
@@ -88,35 +89,35 @@ export default function AdminLoginPage() {
 
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Correo Electrónico
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@hogarpro.com"
-                  className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+                  className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500 font-sans"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Contraseña
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition"
+                  className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500"
                 />
               </div>
             </div>
@@ -124,10 +125,10 @@ export default function AdminLoginPage() {
             <button
               type="submit"
               disabled={loading || !email || !password}
-              className="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-semibold text-sm shadow-md shadow-blue-950/40 flex items-center justify-center gap-2 transition-all transform active:scale-[0.99] disabled:opacity-50"
+              className="w-full mt-2 py-3 px-5 shp-pill-primary text-sm disabled:opacity-45 cursor-pointer"
             >
               {loading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               ) : (
                 <>
                   <span>Ingresar al Panel de Control</span>
@@ -137,7 +138,7 @@ export default function AdminLoginPage() {
             </button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-center gap-2 text-xs text-slate-400">
+          <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-center gap-2 text-xs text-zinc-500">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <span>Acceso protegido con cifrado SSL de extremo a extremo</span>
           </div>
@@ -145,7 +146,7 @@ export default function AdminLoginPage() {
       </main>
 
       <footer className="relative z-10 w-full max-w-md mx-auto py-4 text-center">
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-zinc-500">
           HogarPro Cloud © 2026. Panel de Gestión Empresarial.
         </p>
       </footer>

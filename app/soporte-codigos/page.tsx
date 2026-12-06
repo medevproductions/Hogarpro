@@ -559,32 +559,38 @@ export default function SoporteCodigosPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#0B0E14] text-slate-100 flex flex-col justify-between selection:bg-rose-500/30 selection:text-rose-200">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#060607] text-zinc-100 flex flex-col justify-between selection:bg-emerald-400/25 selection:text-emerald-200 relative">
+      {/* Subtle Shopify grid & soft glow */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="absolute inset-0 shp-grid-bg opacity-45 [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_75%)]" />
+        <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-[700px] h-[300px] bg-emerald-400/[0.05] blur-[110px]" />
+      </div>
+
       {/* NAVBAR */}
-      <header className="border-b border-slate-800/80 bg-[#0E121B]/95 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 group shrink-0">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-rose-600 to-rose-700 flex items-center justify-center font-bold text-white shadow-sm group-hover:scale-105 transition-transform">
-              <Tv className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+      <header className="shp-header-glass sticky top-0 z-40">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-white text-black flex items-center justify-center font-bold shadow-sm group-hover:scale-105 transition-transform">
+              <Tv className="w-4 h-4" />
             </div>
-            <div className="font-bold text-sm text-slate-100 tracking-tight">
-              HOGAR<span className="text-rose-500">PRO</span>
+            <div className="font-bold text-sm text-white tracking-tight">
+              HogarPro
             </div>
           </Link>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {currentUser ? (
               <>
-                <div className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141A25] border border-slate-800 text-xs">
+                <div className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-xs">
                   {isAdmin ? (
                     <>
-                      <Shield className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                      <span className="text-slate-200 font-semibold">Administrador</span>
+                      <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="text-zinc-200 font-medium">Administrador</span>
                     </>
                   ) : (
                     <>
                       <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="text-slate-300 font-medium truncate max-w-[140px]">
+                      <span className="text-zinc-300 font-medium truncate max-w-[160px]">
                         Revendedor: <strong className="text-white">{currentUser.name}</strong>
                       </span>
                     </>
@@ -593,7 +599,7 @@ export default function SoporteCodigosPage() {
 
                 <Link
                   href={isAdmin ? "/dashboard/owner" : "/dashboard/seller"}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition"
+                  className="shp-pill-secondary px-3.5 py-1.5 text-xs"
                 >
                   {isAdmin ? "Panel" : "Mi Panel"}
                 </Link>
@@ -601,7 +607,7 @@ export default function SoporteCodigosPage() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="p-1.5 rounded-lg bg-slate-800/60 hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 border border-slate-800 transition cursor-pointer"
+                  className="p-2 rounded-full bg-white/[0.05] hover:bg-rose-950/50 text-zinc-400 hover:text-rose-300 border border-white/10 transition cursor-pointer"
                   title="Cerrar Sesión"
                 >
                   <LogOut className="w-4 h-4" />
@@ -610,7 +616,7 @@ export default function SoporteCodigosPage() {
             ) : (
               <Link
                 href="/"
-                className="text-xs font-medium text-slate-400 hover:text-slate-200 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition"
+                className="shp-pill-secondary px-3.5 py-1.5 text-xs"
               >
                 Volver al Inicio
               </Link>
@@ -620,40 +626,40 @@ export default function SoporteCodigosPage() {
       </header>
 
       {/* CONTENIDO PRINCIPAL */}
-      <main className="max-w-4xl w-full mx-auto px-3 sm:px-4 py-6 sm:py-10 flex-1">
+      <main className="relative z-10 max-w-4xl w-full mx-auto px-3.5 sm:px-6 py-7 sm:py-12 flex-1">
         {!currentUser ? (
           /* ========================================================================= */
           /* FORMULARIO DE INGRESO DIRECTO (REVENDEDOR & ADMINISTRADOR) */
           /* ========================================================================= */
-          <div className="max-w-md mx-auto my-2 sm:my-4 animate-in fade-in duration-200">
-            <div className="text-center mb-5 sm:mb-6">
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 text-rose-500 flex items-center justify-center mx-auto mb-2.5 sm:mb-3 shadow-md">
-                <Lock className="w-5 h-5 sm:w-6 sm:h-6" />
+          <div className="max-w-md mx-auto my-2 sm:my-4 shp-animate-in">
+            <div className="text-center mb-6">
+              <div className="w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center mx-auto mb-3.5 shadow-md">
+                <Lock className="w-5 h-5" />
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100">
-                Acceso a Terminal de Códigos
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-white">
+                Terminal de Códigos
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
+              <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
                 Ingresa con tu cuenta autorizada para solicitar códigos de inicio, confirmación o enlaces de Netflix.
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#121722]/95 border border-slate-800/90 p-4 sm:p-7 shadow-2xl backdrop-blur-xl">
-              {/* Selector de Rol (Revendedor vs Administrador) */}
-              <div className="grid grid-cols-2 p-1 bg-[#0E121B] border border-slate-800 rounded-xl mb-4 sm:mb-5">
+            <div className="rounded-3xl bg-[#0D0D10]/95 border border-white/[0.12] p-5 sm:p-7 shadow-2xl backdrop-blur-xl">
+              {/* Selector de Rol Pill */}
+              <div className="grid grid-cols-2 p-1 bg-[#060607] border border-white/10 rounded-full mb-5">
                 <button
                   type="button"
                   onClick={() => {
                     setLoginRole("seller");
                     setLoginError(null);
                   }}
-                  className={`py-2 px-1 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     loginRole === "seller"
-                      ? "bg-[#1C2433] text-slate-100 shadow-sm border border-slate-700/60"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-white text-black shadow-sm"
+                      : "text-zinc-400 hover:text-white"
                   }`}
                 >
-                  <UserCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Revendedor</span>
                 </button>
                 <button
@@ -662,19 +668,19 @@ export default function SoporteCodigosPage() {
                     setLoginRole("admin");
                     setLoginError(null);
                   }}
-                  className={`py-2 px-1 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     loginRole === "admin"
-                      ? "bg-[#1C2433] text-slate-100 shadow-sm border border-slate-700/60"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-white text-black shadow-sm"
+                      : "text-zinc-400 hover:text-white"
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Administrador</span>
                 </button>
               </div>
 
               {loginError && (
-                <div className="mb-4 p-3 rounded-xl bg-rose-950/40 border border-rose-800/50 text-rose-200 text-xs flex items-start gap-2.5">
+                <div className="mb-4 p-3 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                   <span className="leading-snug">{loginError}</span>
                 </div>
@@ -682,11 +688,11 @@ export default function SoporteCodigosPage() {
 
               <form onSubmit={handleInPageLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                     {loginRole === "seller" ? "Usuario o Correo" : "Correo de Administrador"}
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                       {loginRole === "seller" ? <User className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
                     </div>
                     <input
@@ -695,17 +701,17 @@ export default function SoporteCodigosPage() {
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder={loginRole === "seller" ? "usuario o usuario@hogarpro.com" : "admin@hogarpro.com"}
-                      className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition font-sans"
+                      className="w-full shp-input pl-10 pr-3.5 py-2.5 text-sm placeholder-zinc-500 font-sans"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                     Contraseña
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
@@ -714,12 +720,12 @@ export default function SoporteCodigosPage() {
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••••••"
-                      className="w-full bg-[#0E121B] border border-slate-800 rounded-xl pl-10 pr-10 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition"
+                      className="w-full shp-input pl-10 pr-10 py-2.5 text-sm placeholder-zinc-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowLoginPassword(!showLoginPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1 cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white p-1 cursor-pointer"
                     >
                       {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -729,14 +735,10 @@ export default function SoporteCodigosPage() {
                 <button
                   type="submit"
                   disabled={loginLoading || !loginIdentifier.trim() || !loginPassword.trim()}
-                  className={`w-full mt-2 py-2.5 sm:py-3 px-4 rounded-xl text-white font-semibold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-[0.99] disabled:opacity-50 cursor-pointer ${
-                    loginRole === "admin"
-                      ? "bg-rose-600 hover:bg-rose-500 shadow-rose-950/40"
-                      : "bg-blue-600 hover:bg-blue-500 shadow-blue-950/40"
-                  }`}
+                  className="w-full mt-2 py-3 px-5 shp-pill-primary text-sm disabled:opacity-45 cursor-pointer"
                 >
                   {loginLoading ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                   ) : (
                     <>
                       <span className="truncate">{loginRole === "admin" ? "Ingresar como Administrador" : "Iniciar Sesión como Revendedor"}</span>
@@ -746,9 +748,9 @@ export default function SoporteCodigosPage() {
                 </button>
               </form>
 
-              <div className="mt-4 pt-3.5 border-t border-slate-800/80 text-center">
-                <span className="text-[11px] text-slate-500">
-                  Canal seguro • Las solicitudes se auditan contra los registros de cuenta
+              <div className="mt-5 pt-4 border-t border-white/[0.08] text-center">
+                <span className="text-[11px] text-zinc-500">
+                  Canal seguro • Las solicitudes se auditan contra tu inventario autorizado
                 </span>
               </div>
             </div>
@@ -757,34 +759,34 @@ export default function SoporteCodigosPage() {
           /* ========================================================================= */
           /* TERMINAL DE CONSULTA ACTIVA PARA USUARIO AUTENTICADO */
           /* ========================================================================= */
-          <>
-            <div className="text-center mb-5 sm:mb-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#141A25] border border-slate-800 text-slate-300 text-xs font-medium mb-2.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          <div className="shp-animate-in">
+            <div className="text-center mb-6 sm:mb-8">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300 text-xs font-medium mb-3">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 <span>{isAdmin ? "Acceso Administrador" : `Revendedor: ${currentUser.name}`}</span>
               </div>
-              <h1 className="text-xl sm:text-3xl font-bold text-slate-100 tracking-tight">
+              <h1 className="text-2xl sm:text-4xl font-bold text-white tracking-[-0.03em]">
                 Consulta de Códigos Netflix
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto mt-1 leading-relaxed">
-                Acceso a códigos de inicio, confirmación y enlaces de verificación en tiempo real.
+              <p className="text-xs sm:text-sm text-zinc-400 max-w-lg mx-auto mt-2 leading-relaxed">
+                Extracción minimalista de códigos de inicio, confirmación y enlaces en tiempo real.
               </p>
             </div>
 
             {/* TARJETA DE BÚSQUEDA CENTRAL */}
-            <div className="rounded-2xl bg-[#121722]/95 border border-slate-800/80 p-4 sm:p-7 shadow-xl relative overflow-hidden mb-8">
+            <div className="rounded-3xl bg-[#0D0D10]/95 border border-white/[0.11] p-4 sm:p-7 shadow-2xl relative overflow-hidden mb-8">
               {/* SELECTOR DE ACCIÓN */}
-              <div className="mb-5 sm:mb-6">
-                <div className="flex items-center justify-between mb-2.5">
-                  <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              <div className="mb-6">
+                <div className="flex items-center justify-between mb-3">
+                  <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
                     Tipo de Solicitud
                   </label>
-                  <span className="text-[11px] text-slate-500">
-                    Selecciona una acción
+                  <span className="text-[11px] text-zinc-500">
+                    Elige una opción
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {ACTION_OPTIONS.map((opt) => {
                     const isSelected = selectedAction === opt.id;
                     return (
@@ -797,27 +799,27 @@ export default function SoporteCodigosPage() {
                           setSelectedAction(opt.id);
                           setResult(null);
                         }}
-                        className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all duration-150 flex flex-col justify-between gap-1.5 sm:gap-2 cursor-pointer min-h-[82px] sm:min-h-[92px] ${
+                        className={`p-3 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-2 cursor-pointer min-h-[86px] sm:min-h-[96px] ${
                           isSelected 
-                            ? "bg-[#182234] border-blue-500/80 text-slate-100 shadow-sm ring-1 ring-blue-500/30" 
-                            : "bg-[#0E131E] border-slate-800 text-slate-400 hover:border-slate-700 hover:bg-[#131926]"
+                            ? "bg-white/[0.09] border-white/60 text-white shadow-sm ring-1 ring-white/25" 
+                            : "bg-[#08080A] border-white/[0.08] text-zinc-400 hover:border-white/25 hover:bg-white/[0.04]"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className={`p-1 sm:p-1.5 rounded-lg shrink-0 ${isSelected ? "bg-blue-500/20 text-blue-300" : "bg-slate-800/80 text-slate-400"}`}>
+                          <span className={`p-1.5 rounded-xl shrink-0 ${isSelected ? "bg-white text-black" : "bg-white/[0.06] text-zinc-300"}`}>
                             {opt.icon}
                           </span>
-                          <span className={`text-[9px] sm:text-[10px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md shrink-0 ${
-                            isSelected ? "bg-blue-500/20 text-blue-300" : "bg-slate-800 text-slate-400"
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                            isSelected ? "bg-emerald-400/15 text-emerald-300 border border-emerald-400/25" : "bg-white/[0.05] text-zinc-400"
                           }`}>
                             {opt.badge}
                           </span>
                         </div>
                         <div className="min-w-0">
-                          <div className={`text-[11px] sm:text-xs font-semibold tracking-tight truncate ${isSelected ? "text-slate-100" : "text-slate-300"}`}>
+                          <div className={`text-xs font-semibold tracking-tight truncate ${isSelected ? "text-white" : "text-zinc-200"}`}>
                             {opt.label}
                           </div>
-                          <div className="text-[9px] sm:text-[10px] text-slate-500 mt-0.5 leading-tight truncate">
+                          <div className="text-[10px] text-zinc-500 mt-0.5 leading-tight truncate">
                             {opt.subtitle}
                           </div>
                         </div>
@@ -831,16 +833,16 @@ export default function SoporteCodigosPage() {
               <form onSubmit={handleSearch} noValidate className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                      Correo de la Cuenta Netflix:
+                    <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                      Correo de la Cuenta Netflix
                     </label>
-                    <span className="text-[10px] text-slate-400">
-                      Búsqueda directa en Gmail
+                    <span className="text-[10px] text-zinc-500">
+                      Lectura directa en vivo
                     </span>
                   </div>
 
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none z-10">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none z-10">
                       <Mail className="w-4 h-4" />
                     </div>
                     <input
@@ -860,26 +862,26 @@ export default function SoporteCodigosPage() {
                           setShowSuggestions(false);
                         }
                       }}
-                      className="w-full bg-[#0E121B] border border-slate-800 hover:border-slate-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-all"
+                      className="w-full shp-input pl-10 pr-4 py-3 text-xs sm:text-sm placeholder-zinc-500 font-mono"
                     />
 
-                    {/* DROPDOWN DE SUGERENCIAS DE CUENTAS ASIGNADAS (DEBOUNCE 1 SEGUNDO) */}
+                    {/* DROPDOWN DE SUGERENCIAS DE CUENTAS ASIGNADAS */}
                     {showSuggestions && suggestions.length > 0 && (
                       <div
                         ref={suggestionsBoxRef}
-                        className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-[#0E131E]/95 border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden backdrop-blur-xl animate-in fade-in slide-in-from-top-1 duration-150"
+                        className="absolute left-0 right-0 top-full mt-2 z-30 bg-[#0D0D10]/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-xl animate-in fade-in slide-in-from-top-1 duration-150"
                       >
-                        <div className="px-3 py-1.5 bg-[#141A25] border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                          <span className="flex items-center gap-1.5 font-medium text-blue-300">
-                            <Sparkles className="w-3 h-3 text-amber-400" />
+                        <div className="px-3.5 py-2 bg-[#08080A] border-b border-white/10 flex items-center justify-between text-[11px] text-zinc-400">
+                          <span className="flex items-center gap-1.5 font-medium text-emerald-400">
+                            <Sparkles className="w-3 h-3" />
                             <span>Cuentas sugeridas de tu inventario:</span>
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono">
+                          <span className="text-[10px] text-zinc-500 font-mono">
                             {suggestions.length} {suggestions.length === 1 ? "cuenta" : "cuentas"}
                           </span>
                         </div>
 
-                        <div className="max-h-60 overflow-y-auto divide-y divide-slate-800/60">
+                        <div className="max-h-60 overflow-y-auto divide-y divide-white/[0.06]">
                           {suggestions.map((acc) => {
                             const clean = cleanAccountEmail(acc.email);
                             return (
@@ -887,13 +889,13 @@ export default function SoporteCodigosPage() {
                                 key={acc.id}
                                 type="button"
                                 onClick={() => handleSelectSuggestion(acc)}
-                                className="w-full px-3.5 py-2.5 text-left hover:bg-[#162032] flex items-center justify-between gap-3 transition cursor-pointer group"
+                                className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.05] flex items-center justify-between gap-3 transition cursor-pointer group"
                               >
                                 <div className="min-w-0">
-                                  <div className="text-xs font-mono font-medium text-slate-200 group-hover:text-blue-300 transition truncate">
+                                  <div className="text-xs font-mono font-medium text-zinc-200 group-hover:text-white transition truncate">
                                     {clean}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <div className="text-[10px] text-zinc-400 flex items-center gap-2 mt-0.5 flex-wrap">
                                     <span>{acc.platform || (acc as any).service || "Netflix"}</span>
                                     <span>•</span>
                                     <span>{acc.country || "Global"}</span>
@@ -909,14 +911,14 @@ export default function SoporteCodigosPage() {
                                           <span>•</span>
                                           <span>Perfiles: {accStats.occupiedCount}/{accStats.total}</span>
                                           {isPerScreen ? (
-                                            <span className="px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 font-semibold">
+                                            <span className="px-2 py-0.5 rounded-full bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 font-semibold">
                                               {sellerScreens.length === 1
-                                                ? `Pantalla #${sellerScreens[0].screenNumber}`
-                                                : `Pantallas ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                                ? `Perfil #${sellerScreens[0].screenNumber}`
+                                                : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
                                             </span>
                                           ) : accStats.isFullSellerAccount ? (
-                                            <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold">
-                                              Cuenta Completa
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-400/10 text-emerald-300 border border-emerald-400/25 font-semibold">
+                                              Cuenta
                                             </span>
                                           ) : null}
                                         </>
@@ -925,7 +927,7 @@ export default function SoporteCodigosPage() {
                                   </div>
                                 </div>
 
-                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-500 transition shrink-0">
+                                <span className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] text-zinc-300 border border-white/10 group-hover:bg-white group-hover:text-black transition shrink-0">
                                   Usar cuenta
                                 </span>
                               </button>
@@ -937,8 +939,8 @@ export default function SoporteCodigosPage() {
                   </div>
 
                   {/* Chips para autocompletar dominio rápido */}
-                  <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                    <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium">Autocompletar:</span>
+                  <div className="flex items-center gap-1.5 flex-wrap mt-2.5">
+                    <span className="text-[10px] sm:text-[11px] text-zinc-500 font-medium">Autocompletar:</span>
                     {["@gmail.com", "@hotmail.com", "@outlook.com"].map((dom) => (
                       <button
                         key={dom}
@@ -953,15 +955,15 @@ export default function SoporteCodigosPage() {
                             setEmail(`${prefix.trim()}${dom}`);
                           }
                         }}
-                        className="text-[10px] sm:text-[11px] px-2 py-0.5 rounded-md bg-[#162032] hover:bg-[#1E2B44] text-slate-300 hover:text-white border border-slate-800 transition cursor-pointer"
+                        className="text-[10px] sm:text-[11px] px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer"
                       >
                         {dom}
                       </button>
                     ))}
                   </div>
 
-                  <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-                    El sistema buscará en Gmail el correo más reciente de Netflix correspondiente a esta cuenta y extraerá el código o enlace solicitado en tiempo real.
+                  <p className="text-[11px] text-zinc-500 mt-2 leading-relaxed">
+                    El sistema buscará el correo más reciente de Netflix correspondiente a esta cuenta y mostrará el código al instante.
                   </p>
                 </div>
 
@@ -971,7 +973,7 @@ export default function SoporteCodigosPage() {
                       <button
                         type="button"
                         disabled
-                        className="flex-1 py-2.5 sm:py-3 px-4 bg-blue-600/80 text-white font-medium text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-wait"
+                        className="flex-1 py-3 px-5 rounded-full bg-white/80 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-wait"
                       >
                         <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
                         <span className="truncate">Buscando en Netflix... ({secondsElapsed}s)</span>
@@ -979,7 +981,7 @@ export default function SoporteCodigosPage() {
                       <button
                         type="button"
                         onClick={handleCancelSearch}
-                        className="py-2.5 sm:py-3 px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs rounded-xl border border-slate-700 transition shrink-0 cursor-pointer"
+                        className="py-3 px-4 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-300 font-medium text-xs border border-white/10 transition shrink-0 cursor-pointer"
                         title="Cancelar consulta"
                       >
                         <X className="w-4 h-4" />
@@ -989,7 +991,7 @@ export default function SoporteCodigosPage() {
                     <button
                       type="submit"
                       disabled={!email.trim()}
-                      className="w-full py-2.5 sm:py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      className="w-full py-3 px-5 shp-pill-primary text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       <Search className="w-4 h-4 shrink-0" />
                       <span>Buscar Código</span>
@@ -1000,61 +1002,61 @@ export default function SoporteCodigosPage() {
 
               {/* ESTADO EN VIVO DURANTE LA BÚSQUEDA */}
               {isSearching && (
-                <div className="mt-5 p-4 sm:p-5 rounded-xl bg-[#0E131E] border border-slate-800 text-center animate-in fade-in duration-200">
-                  <div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin mx-auto mb-2" />
-                  <p className="text-xs sm:text-sm font-semibold text-slate-100">
+                <div className="mt-6 p-5 rounded-2xl bg-[#070709] border border-white/10 text-center animate-in fade-in duration-200">
+                  <div className="w-8 h-8 rounded-full border-2 border-white/15 border-t-emerald-400 animate-spin mx-auto mb-2.5" />
+                  <p className="text-xs sm:text-sm font-semibold text-white">
                     Consultando correo entrante de Netflix
                   </p>
-                  <p className="text-xs font-mono text-slate-400 mt-0.5 break-all">
+                  <p className="text-xs font-mono text-zinc-400 mt-0.5 break-all">
                     {email}
                   </p>
-                  <p className="text-xs text-amber-400 mt-2">
-                    ⏱️ Esperando emisión ({secondsElapsed} seg)... No cierres la ventana.
+                  <p className="text-xs text-emerald-400 mt-2">
+                    Esperando emisión ({secondsElapsed} seg)...
                   </p>
                 </div>
               )}
 
               {/* RESULTADO DE LA BÚSQUEDA */}
               {result && !isSearching && (
-                <div className="mt-5 sm:mt-6 animate-in fade-in duration-200">
+                <div className="mt-6 animate-in fade-in duration-200">
                   {result.success && result.code ? (
                     result.isLink ? (
                       /* RESULTADO: ENLACE OFICIAL */
-                      <div className="p-4 sm:p-6 rounded-xl bg-[#0E131E] border border-slate-800 shadow-md">
-                        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                      <div className="p-5 sm:p-6 rounded-2xl bg-[#070709] border border-white/10 shadow-md">
+                        <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
                           <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium uppercase tracking-wider">
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
-                            <span>¡Enlace Encontrado con Éxito!</span>
+                            <span>¡Enlace Encontrado!</span>
                           </div>
                           {result.email && (
-                            <span className="text-[10px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/70 truncate max-w-full">
-                              Cuenta: {result.email}
+                            <span className="text-[10px] font-mono text-zinc-400 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10 truncate max-w-full">
+                              {result.email}
                             </span>
                           )}
                         </div>
 
-                        <h3 className="text-sm sm:text-base font-bold text-slate-100 mb-1">
+                        <h3 className="text-base font-bold text-white mb-1">
                           {getActionTitle(result.actionType)}
                         </h3>
-                        <p className="text-xs text-slate-400 mb-3 sm:mb-4">
+                        <p className="text-xs text-zinc-400 mb-4">
                           Haz clic a continuación para abrir Netflix y confirmar tu dispositivo de inmediato:
                         </p>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
                           <a
                             href={result.code}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="w-full py-2.5 px-3 bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs rounded-xl flex items-center justify-center gap-2 transition shadow-sm text-center"
+                            className="shp-pill-primary py-2.5 px-4 text-xs"
                           >
                             <ExternalLink className="w-4 h-4 shrink-0" />
-                            <span className="truncate">Abrir Enlace Oficial de Netflix ↗</span>
+                            <span className="truncate">Abrir Enlace de Netflix</span>
                           </a>
 
                           <button
                             type="button"
                             onClick={() => handleCopyCode(result.code!)}
-                            className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs rounded-xl flex items-center justify-center gap-2 transition border border-slate-700 cursor-pointer"
+                            className="shp-pill-secondary py-2.5 px-4 text-xs cursor-pointer"
                           >
                             {copied ? (
                               <>
@@ -1064,22 +1066,22 @@ export default function SoporteCodigosPage() {
                             ) : (
                               <>
                                 <Copy className="w-4 h-4 shrink-0" />
-                                <span>Copiar Enlace Directo</span>
+                                <span>Copiar Enlace</span>
                               </>
                             )}
                           </button>
                         </div>
 
-                        <div className="p-3 rounded-lg bg-[#080B10] border border-slate-800 text-[10px] sm:text-[11px] text-blue-300 font-mono break-all select-all">
+                        <div className="p-3 rounded-xl bg-[#0D0D10] border border-white/10 text-[11px] text-emerald-300 font-mono break-all select-all">
                           {result.code}
                         </div>
 
-                        <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-[11px] text-slate-500">¿Necesitas un enlace nuevo?</span>
+                        <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] text-zinc-500">¿Necesitas un enlace nuevo?</span>
                           <button
                             type="button"
                             onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
+                            className="shp-pill-secondary px-3 py-1.5 text-[11px] cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
                             <span>Buscar nuevo enlace</span>
@@ -1088,39 +1090,39 @@ export default function SoporteCodigosPage() {
                       </div>
                     ) : (
                       /* RESULTADO: CÓDIGO NUMÉRICO */
-                      <div className="p-4 sm:p-6 rounded-xl bg-[#0E131E] border border-slate-800 text-center shadow-md">
-                        <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-1">
+                      <div className="p-5 sm:p-7 rounded-2xl bg-[#070709] border border-white/10 text-center shadow-md">
+                        <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-1.5">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           <span>{getActionTitle(result.actionType)}</span>
                         </div>
                         {result.email && (
-                          <div className="mb-2">
-                            <span className="text-[10px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/70">
-                              Cuenta: {result.email}
+                          <div className="mb-2.5">
+                            <span className="text-[10px] font-mono text-zinc-400 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
+                              {result.email}
                             </span>
                           </div>
                         )}
 
-                        <p className="text-xs text-slate-400 mb-3">
+                        <p className="text-xs text-zinc-400 mb-3">
                           Ingresa estos dígitos en la pantalla de Netflix:
                         </p>
 
-                        <div className="my-2.5 sm:my-3 py-3 px-6 sm:py-4 sm:px-8 rounded-2xl bg-[#080B10] border border-slate-800 inline-block shadow-inner max-w-full overflow-hidden">
-                          <span className="text-3xl sm:text-5xl font-bold font-mono tracking-wider sm:tracking-widest text-slate-100 select-all break-all">
+                        <div className="my-3 py-4 px-7 sm:py-5 sm:px-10 rounded-2xl bg-[#0D0D10] border border-white/10 inline-block max-w-full overflow-hidden">
+                          <span className="text-4xl sm:text-5xl font-bold font-mono tracking-[0.2em] text-white select-all break-all">
                             {result.code}
                           </span>
                         </div>
 
-                        <div className="max-w-xs mx-auto mt-2 space-y-2">
+                        <div className="max-w-xs mx-auto mt-3 space-y-2">
                           <button
                             type="button"
                             onClick={() => handleCopyCode(result.code!)}
-                            className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs rounded-xl flex items-center justify-center gap-2 transition shadow-sm cursor-pointer"
+                            className="w-full py-2.5 px-4 shp-pill-primary text-xs cursor-pointer"
                           >
                             {copied ? (
                               <>
-                                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                                <span className="text-emerald-400">¡Código Copiado!</span>
+                                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span className="text-emerald-700 font-semibold">¡Código Copiado!</span>
                               </>
                             ) : (
                               <>
@@ -1133,33 +1135,33 @@ export default function SoporteCodigosPage() {
                           <button
                             type="button"
                             onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
-                            className="w-full py-2 px-3 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-[11px] rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition cursor-pointer"
+                            className="w-full py-2 px-3 shp-pill-secondary text-[11px] cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3 shrink-0" />
                             <span>¿Pediste otro código? Buscar el más reciente</span>
                           </button>
                         </div>
 
-                        <p className="text-[11px] text-slate-500 mt-3 sm:mt-4">
-                          Válido por aprox. 15 minutos. Si expiró, vuelve a solicitarlo en la pantalla.
+                        <p className="text-[11px] text-zinc-500 mt-4">
+                          Válido por aprox. 15 minutos. Si expiró, vuelve a solicitarlo en tu pantalla.
                         </p>
                       </div>
                     )
                   ) : (
                     /* RESULTADO: NO ENCONTRADO O TIMEOUT */
-                    <div className="p-3.5 sm:p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5 sm:gap-3">
-                      <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-3">
+                      <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="font-semibold text-amber-300 uppercase tracking-wider text-[11px] mb-1">
                           Aviso de Consulta
                         </div>
-                        <p className="text-slate-300 leading-relaxed font-sans mb-3 text-xs">
+                        <p className="text-zinc-300 leading-relaxed font-sans mb-3 text-xs">
                           {result.message}
                         </p>
                         <button
                           type="button"
                           onClick={() => handleSearch()}
-                          className="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 rounded-lg font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                          className="px-3.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                           <span>Volver a intentar</span>
@@ -1172,13 +1174,13 @@ export default function SoporteCodigosPage() {
             </div>
 
             <CodigoHelpGuide className="mt-6 sm:mt-8" />
-          </>
+          </div>
         )}
       </main>
 
       {/* FOOTER */}
-      <footer className="border-t border-slate-800/80 bg-[#0E121B] py-4 sm:py-5 px-4 text-center text-xs text-slate-500">
-        <p>© {new Date().getFullYear()} HogarPro Streaming. Plataforma de Asistencia Técnica.</p>
+      <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607] py-5 px-4 text-center text-xs text-zinc-500">
+        <p>© {new Date().getFullYear()} HogarPro Cloud. Terminal de Asistencia Técnica.</p>
       </footer>
     </div>
   );

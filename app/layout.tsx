@@ -1,9 +1,30 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "HogarPro - Plataforma de Streaming y Gestión",
-  description: "Plataforma empresarial de administración y venta de cuentas de streaming con sincronización de códigos en tiempo real.",
+  title: "HogarPro — Plataforma de Streaming y Gestión",
+  description: "Plataforma minimalista de administración, finanzas mensuales y extracción de códigos en tiempo real.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#060607",
 };
 
 export default function RootLayout({
@@ -12,14 +33,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className="dark" style={{ backgroundColor: "#0B0E14", colorScheme: "dark" }}>
+    <html
+      lang="es"
+      className={`dark ${plusJakarta.variable} ${jetbrainsMono.variable}`}
+      style={{ backgroundColor: "#060607", colorScheme: "dark" }}
+    >
       <head>
-        <meta name="theme-color" content="#0B0E14" />
+        <meta name="theme-color" content="#060607" />
         <meta name="color-scheme" content="dark" />
       </head>
       <body 
-        className="bg-[#0B0E14] text-slate-100 min-h-screen antialiased selection:bg-rose-600/30 selection:text-rose-200"
-        style={{ backgroundColor: "#0B0E14", color: "#F8FAFC" }}
+        className="bg-[#060607] text-zinc-100 min-h-screen font-sans antialiased selection:bg-emerald-400/25 selection:text-emerald-200 overflow-x-hidden"
+        style={{ backgroundColor: "#060607", color: "#FAFAFA" }}
       >
         {children}
       </body>

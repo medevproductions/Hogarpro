@@ -2758,18 +2758,21 @@ export default function OwnerDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col md:flex-row w-full max-w-full selection:bg-rose-500/30 selection:text-rose-200">
-      {/* MOBILE STICKY HEADER & HUD BAR */}
-      <div className="md:hidden sticky top-0 z-40 bg-[#0E121B]/95 backdrop-blur-md border-b border-slate-800/80 px-3.5 py-2.5">
+    <div className="min-h-screen bg-[#060607] text-zinc-100 flex flex-col lg:flex-row w-full max-w-full selection:bg-emerald-400/25 selection:text-emerald-200">
+      {/* MOBILE & TABLET STICKY HEADER */}
+      <div className="lg:hidden sticky top-0 z-40 shp-header-glass px-3.5 sm:px-6 py-3">
         <div className="flex items-center justify-between gap-2">
           {/* Logo HogarPro a la izquierda */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-rose-600 to-rose-700 flex items-center justify-center font-bold text-white shadow-sm shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-white text-black flex items-center justify-center font-bold shadow-sm shrink-0">
               <Tv className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-sm text-slate-100 tracking-tight leading-none">
-                HOGAR<span className="text-rose-500">PRO</span>
+              <div className="font-bold text-sm text-white tracking-tight leading-none">
+                HogarPro
+              </div>
+              <div className="text-[10px] text-zinc-400 font-medium hidden sm:block mt-0.5">
+                Panel Administrador
               </div>
             </div>
           </div>
@@ -2778,7 +2781,7 @@ export default function OwnerDashboard() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => handleOpenCreateSale()}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+              className="shp-pill-primary px-3.5 py-1.5 text-xs cursor-pointer"
               title="Registrar Venta"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -2787,19 +2790,19 @@ export default function OwnerDashboard() {
 
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="p-2 rounded-xl bg-[#141A25] text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800 active:scale-95 transition shadow-sm flex items-center justify-center"
+              className="p-2 rounded-full bg-white/[0.06] text-zinc-200 hover:text-white hover:bg-white/10 border border-white/10 active:scale-95 transition flex items-center justify-center cursor-pointer"
               title="Abrir menú de navegación"
               aria-label="Abrir menú"
             >
-              <Menu className="w-5 h-5 text-slate-200" />
+              <Menu className="w-5 h-5" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* DRAWER MÓVIL DESLIZABLE DESDE LA DERECHA CON DESENFOQUE (BACKDROP BLUR) */}
+      {/* DRAWER MÓVIL / TABLET DESLIZABLE DESDE LA DERECHA */}
       {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-50">
+        <div className="lg:hidden fixed inset-0 z-50">
           {/* Fondo con desenfoque (Backdrop Blur) */}
           <div 
             className="fixed inset-0 bg-black/80 backdrop-blur-md animate-backdrop-fade transition-opacity"
@@ -2807,24 +2810,25 @@ export default function OwnerDashboard() {
           />
 
           {/* Menú deslizable desde la derecha con animación suave */}
-          <div className="fixed inset-y-0 right-0 w-72 max-w-[85vw] bg-[#111111] border-l border-[#262626] shadow-2xl flex flex-col justify-between p-5 z-10 animate-drawer-right">
+          <div className="fixed inset-y-0 right-0 w-72 sm:w-80 max-w-[85vw] bg-[#0B0B0D] border-l border-white/10 shadow-2xl flex flex-col justify-between p-5 z-10 animate-drawer-right">
             <div>
               {/* Cabecera del Drawer con Logo y botón de cerrar */}
-              <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#222222]">
+              <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#E50914] to-[#B81D24] flex items-center justify-center font-bold text-white shadow-lg shadow-red-600/30">
+                  <div className="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center font-bold shadow-sm">
                     <Tv className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="font-black text-white text-base tracking-tight leading-none">
-                      HOGAR<span className="text-[#E50914]">PRO</span>
+                    <div className="font-bold text-white text-base tracking-tight leading-none">
+                      HogarPro
                     </div>
+                    <div className="text-[10px] text-zinc-400 mt-0.5">Panel Admin</div>
                   </div>
                 </div>
 
                 <button
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 rounded-lg bg-[#222222] text-zinc-400 hover:text-white border border-[#333333] transition"
+                  className="p-1.5 rounded-full bg-white/[0.06] text-zinc-400 hover:text-white border border-white/10 transition"
                   title="Cerrar menú"
                 >
                   <X className="w-5 h-5" />
@@ -2832,7 +2836,7 @@ export default function OwnerDashboard() {
               </div>
 
               {/* Indicador de secciones */}
-              <div className="text-[10px] font-black uppercase tracking-wider text-zinc-500 px-3 py-1 mb-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 px-3 py-1 mb-2">
                 MENÚ DE SECCIONES
               </div>
 
@@ -2843,10 +2847,10 @@ export default function OwnerDashboard() {
                     setActiveTab("resumen");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     activeTab === "resumen" 
-                      ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -2860,17 +2864,21 @@ export default function OwnerDashboard() {
                     setActiveTab("finanzas");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     (activeTab === "finanzas" || activeTab === "ventas")
-                      ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Receipt className="w-4 h-4" />
                     <span>Finanzas & Historial</span>
                   </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/60 text-emerald-400 border border-emerald-500/30 font-mono font-bold">
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                    (activeTab === "finanzas" || activeTab === "ventas")
+                      ? "bg-black/15 text-black"
+                      : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/20"
+                  }`}>
                     {selectedMonthSales.length}
                   </span>
                 </button>
@@ -2880,17 +2888,19 @@ export default function OwnerDashboard() {
                     setActiveTab("cuentas");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     activeTab === "cuentas" 
-                      ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Tv className="w-4 h-4" />
                     <span>Stock de Cuentas</span>
                   </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/60 text-zinc-300 border border-zinc-700 font-mono font-bold">
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                    activeTab === "cuentas" ? "bg-black/15 text-black" : "bg-white/[0.06] text-zinc-300"
+                  }`}>
                     {accounts.length}
                   </span>
                 </button>
@@ -2900,17 +2910,19 @@ export default function OwnerDashboard() {
                     setActiveTab("vendedores");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     activeTab === "vendedores" 
-                      ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Users className="w-4 h-4" />
-                    <span>Vendedores & Revendedores</span>
+                    <span>Revendedores</span>
                   </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/60 text-zinc-300 border border-zinc-700 font-mono font-bold">
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                    activeTab === "vendedores" ? "bg-black/15 text-black" : "bg-white/[0.06] text-zinc-300"
+                  }`}>
                     {sellers.length}
                   </span>
                 </button>
@@ -2920,10 +2932,10 @@ export default function OwnerDashboard() {
                     setActiveTab("calendario");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     activeTab === "calendario" 
-                      ? "bg-[#E50914] text-white shadow-lg shadow-red-950/50 font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -2931,21 +2943,20 @@ export default function OwnerDashboard() {
                     <span>Calendario & Vencimientos</span>
                   </div>
                   {expiringSoonAccounts.length > 0 && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 font-mono font-bold animate-pulse">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono font-bold">
                       {expiringSoonAccounts.length}
                     </span>
                   )}
                 </button>
 
-
                 <Link
                   href="/soporte-codigos"
                   target="_blank"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                 >
                   <div className="flex items-center gap-3">
-                    <KeyRound className="w-4 h-4 text-rose-400" />
+                    <KeyRound className="w-4 h-4 text-emerald-400" />
                     <span>Extractor de Códigos</span>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-zinc-500" />
@@ -2956,10 +2967,10 @@ export default function OwnerDashboard() {
                     setActiveTab("todo");
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full transition ${
                     activeTab === "todo" 
-                      ? "bg-zinc-700 text-white shadow-lg font-bold" 
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-white text-black shadow-sm font-bold" 
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -2971,23 +2982,23 @@ export default function OwnerDashboard() {
             </div>
 
             {/* Accesos Rápidos Inferiores del Drawer */}
-            <div className="pt-4 border-t border-[#262626] space-y-2 text-xs">
+            <div className="pt-4 border-t border-white/[0.08] space-y-2 text-xs">
               <Link
                 href="/dashboard/seller"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-[#1c1c1c] text-[#E50914] font-bold hover:bg-zinc-800 transition"
+                className="flex items-center justify-between p-2.5 rounded-full bg-white/[0.06] text-zinc-100 font-semibold hover:bg-white/10 border border-white/10 transition"
               >
-                <div className="flex items-center gap-2">
-                  <ArrowLeftRight className="w-4 h-4" />
+                <div className="flex items-center gap-2 pl-1">
+                  <ArrowLeftRight className="w-4 h-4 text-emerald-400" />
                   <span>Cambiar a Vista Vendedor</span>
                 </div>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
               <button
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2 p-2.5 rounded-xl text-red-400/80 hover:text-red-300 hover:bg-red-950/20 transition font-medium"
+                className="w-full flex items-center gap-2 p-2.5 rounded-full text-rose-400 hover:text-rose-300 hover:bg-rose-950/25 transition font-medium"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4 ml-1" />
                 <span>Cerrar Sesión</span>
               </button>
             </div>
@@ -2995,19 +3006,20 @@ export default function OwnerDashboard() {
         </div>
       )}
 
-      {/* DESKTOP SIDEBAR DASHBOARD CONSTANTEMENTE VISIBLE */}
-      <aside className="w-64 border-r border-slate-800/80 bg-[#0E121B] p-5 hidden md:flex flex-col justify-between fixed inset-y-0 left-0 z-30">
+      {/* DESKTOP SIDEBAR DASHBOARD (lg+ para dar máxima amplitud en tablet & móvil) */}
+      <aside className="w-64 border-r border-white/[0.08] bg-[#0B0B0D] p-5 hidden lg:flex flex-col justify-between fixed inset-y-0 left-0 z-30">
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex items-center gap-3 mb-6 shrink-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-rose-700 flex items-center justify-center font-bold text-white shadow-sm">
+          <div className="flex items-center gap-3 mb-7 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center font-bold shadow-sm">
               <Tv className="w-5 h-5" />
             </div>
             <div>
-              <div className="font-bold text-slate-100 text-base tracking-tight leading-none">
-                HOGAR<span className="text-rose-500">PRO</span>
+              <div className="font-bold text-white text-base tracking-tight leading-none">
+                HogarPro
               </div>
-              <div className="text-[10px] text-slate-400 font-medium uppercase tracking-wider mt-0.5">
-                PANEL ADMINISTRADOR
+              <div className="text-[10px] text-emerald-400 font-medium uppercase tracking-wider mt-1 flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                PANEL ADMIN
               </div>
             </div>
           </div>
@@ -3015,87 +3027,87 @@ export default function OwnerDashboard() {
           <nav className="space-y-1 text-xs font-medium overflow-y-auto flex-1 pr-1">
             <button
               onClick={() => setActiveTab("resumen")}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition cursor-pointer ${
                 activeTab === "resumen" 
-                  ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
+                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm" 
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <BarChart3 className="w-4 h-4 text-blue-400" />
+                <BarChart3 className={`w-4 h-4 ${activeTab === "resumen" ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Resumen & KPIs</span>
               </div>
             </button>
 
             <button
               onClick={() => setActiveTab("finanzas")}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition cursor-pointer ${
                 (activeTab === "finanzas" || activeTab === "ventas")
-                  ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
+                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm" 
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Receipt className="w-4 h-4 text-emerald-400" />
+                <Receipt className={`w-4 h-4 ${(activeTab === "finanzas" || activeTab === "ventas") ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Finanzas (Mes a Mes)</span>
               </div>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-emerald-400 font-mono font-medium">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-400/10 text-emerald-300 border border-emerald-400/20 font-mono font-medium">
                 {selectedMonthSales.length}
               </span>
             </button>
 
             <button
               onClick={() => setActiveTab("cuentas")}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition cursor-pointer ${
                 activeTab === "cuentas" 
-                  ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
+                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm" 
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Tv className="w-4 h-4 text-sky-400" />
+                <Tv className={`w-4 h-4 ${activeTab === "cuentas" ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Stock de Cuentas</span>
               </div>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 font-mono">
                 {accounts.length}
               </span>
             </button>
 
             <button
               onClick={() => setActiveTab("vendedores")}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition cursor-pointer ${
                 activeTab === "vendedores" 
-                  ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
+                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm" 
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Users className="w-4 h-4 text-indigo-400" />
+                <Users className={`w-4 h-4 ${activeTab === "vendedores" ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Revendedores</span>
               </div>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 font-mono">
                 {sellers.length}
               </span>
             </button>
 
             <button
               onClick={() => setActiveTab("calendario")}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition cursor-pointer ${
                 activeTab === "calendario" 
-                  ? "bg-[#182030] text-slate-100 border-l-2 border-blue-500 font-semibold shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200 hover:bg-[#141A25]"
+                  ? "bg-white/[0.1] text-white border border-white/15 font-semibold shadow-sm" 
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Calendar className="w-4 h-4 text-amber-400" />
+                <Calendar className={`w-4 h-4 ${activeTab === "calendario" ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Calendario & Vencimientos</span>
               </div>
               {expiringSoonAccounts.length > 0 ? (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-medium">
-                  {expiringSoonAccounts.length} prox
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-medium">
+                  {expiringSoonAccounts.length}
                 </span>
               ) : (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-400 font-mono">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400 font-mono">
                   {accounts.length}
                 </span>
               )}
@@ -3104,37 +3116,37 @@ export default function OwnerDashboard() {
             <Link
               href="/soporte-codigos"
               target="_blank"
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-slate-400 hover:text-slate-200 hover:bg-[#141A25] group"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition text-zinc-400 hover:text-white hover:bg-white/[0.04] group"
             >
               <div className="flex items-center gap-2.5">
-                <KeyRound className="w-4 h-4 text-rose-400" />
+                <KeyRound className="w-4 h-4 text-emerald-400" />
                 <span>Extractor de Códigos</span>
               </div>
-              <ExternalLink className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300 transition" />
+              <ExternalLink className="w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-200 transition" />
             </Link>
 
             <div className="pt-2">
               <button
                 onClick={() => setActiveTab("todo")}
-                className={`w-full text-left px-3 py-2 rounded-xl text-xs transition flex items-center gap-2 ${
-                  activeTab === "todo" ? "bg-slate-800 text-slate-100 font-semibold" : "text-slate-400 hover:text-slate-200"
+                className={`w-full text-left px-3.5 py-2 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer ${
+                  activeTab === "todo" ? "bg-white/[0.1] text-white font-semibold border border-white/15" : "text-zinc-500 hover:text-zinc-200"
                 }`}
               >
-                <Eye className="w-3.5 h-3.5 text-slate-400" />
+                <Eye className="w-3.5 h-3.5" />
                 <span>Ver Todas las Secciones</span>
               </button>
             </div>
           </nav>
         </div>
 
-        <div className="pt-4 mt-2 border-t border-slate-800/80 space-y-2 text-xs shrink-0 bg-[#0E121B]">
-          <Link href="/dashboard/seller" className="flex items-center gap-1.5 text-blue-400 hover:underline font-medium p-1">
-            <ArrowLeftRight className="w-3.5 h-3.5" />
+        <div className="pt-4 mt-2 border-t border-white/[0.08] space-y-2 text-xs shrink-0 bg-[#0B0B0D]">
+          <Link href="/dashboard/seller" className="flex items-center gap-2 text-zinc-300 hover:text-white font-medium p-2 rounded-xl hover:bg-white/[0.04] transition">
+            <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-400" />
             <span>Cambiar a Vista Vendedor</span>
           </Link>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2 text-slate-400 hover:text-rose-400 hover:bg-rose-950/20 transition p-2 rounded-xl font-medium"
+            className="w-full flex items-center gap-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-950/20 transition p-2 rounded-xl font-medium cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             <span>Cerrar Sesión</span>
@@ -3143,33 +3155,33 @@ export default function OwnerDashboard() {
       </aside>
 
       {/* MAIN CONTENT */}
-      <main className="flex-1 min-w-0 md:ml-64 p-3.5 sm:p-6 md:p-8 max-w-full overflow-x-hidden">
-        {/* HEADER PRINCIPAL CINEMATOGRÁFICO */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-6 border-b border-[#262626]">
+      <main className="flex-1 min-w-0 lg:ml-64 p-3.5 sm:p-6 lg:p-8 max-w-full overflow-x-hidden">
+        {/* HEADER PRINCIPAL MINIMALISTA */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-6 pb-6 border-b border-white/[0.08]">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-[-0.03em]">
               Panel de Administración
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
-              Control centralizado de finanzas, ventas (detal/mayor), stock de cuentas y revendedores
+            <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+              Control minimalista de finanzas mensuales, cuentas, perfiles y revendedores
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto">
             <select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              className="bg-[#181818] border border-[#333333] text-xs text-zinc-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#E50914] w-full sm:w-auto"
+              className="bg-[#0D0D10] border border-white/10 text-xs text-zinc-200 rounded-full px-3.5 py-2.5 focus:outline-none focus:border-white/40 w-full sm:w-auto"
             >
               <option value="this_month">Este Mes</option>
               <option value="last_month">Mes Anterior</option>
               <option value="this_year">Año Completo</option>
             </select>
 
-            {/* BOTÓN REGISTRAR VENTA PRIMARIO */}
+            {/* BOTÓN REGISTRAR VENTA PRIMARIO (PILL BLANCA SHOPIFY) */}
             <button
               onClick={() => handleOpenCreateSale()}
-              className="px-3 sm:px-4 py-2.5 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-black rounded-xl flex items-center justify-center gap-1.5 shadow-lg shadow-red-950/60 transition-transform active:scale-95 w-full sm:w-auto"
+              className="shp-pill-primary px-4 py-2.5 text-xs w-full sm:w-auto cursor-pointer"
               title="Registrar una venta al detal, al mayor o en persona"
             >
               <Plus className="w-4 h-4 shrink-0" />
@@ -3179,7 +3191,7 @@ export default function OwnerDashboard() {
             {/* BOTÓN NUEVA CUENTA */}
             <button
               onClick={handleOpenCreateModal}
-              className="px-3 sm:px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 border border-white/10 backdrop-blur-md transition w-full sm:w-auto"
+              className="shp-pill-secondary px-4 py-2.5 text-xs w-full sm:w-auto cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Nueva Cuenta</span>
@@ -3193,7 +3205,7 @@ export default function OwnerDashboard() {
                 setImportSuccessMessage(null);
                 setIsExcelModalOpen(true);
               }}
-              className="px-3 sm:px-3.5 py-2.5 bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-500/40 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition w-full sm:w-auto"
+              className="px-4 py-2.5 rounded-full bg-emerald-400/10 hover:bg-emerald-400/20 text-emerald-300 border border-emerald-400/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition w-full sm:w-auto cursor-pointer"
               title="Importar cuentas masivamente desde archivo Excel o CSV"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -3203,7 +3215,7 @@ export default function OwnerDashboard() {
             {/* BOTÓN NUEVO VENDEDOR */}
             <button
               onClick={() => setIsSellerModalOpen(true)}
-              className="col-span-2 sm:col-span-1 px-3 sm:px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white border border-white/10 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition w-full sm:w-auto"
+              className="col-span-2 sm:col-span-1 shp-pill-secondary px-4 py-2.5 text-xs w-full sm:w-auto cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Vendedor</span>
@@ -3211,101 +3223,116 @@ export default function OwnerDashboard() {
           </div>
         </div>
 
-        {/* HUD DE SECCIONES (TABS BAR PARA ESCRITORIO Y TABLET) */}
-        <div className="hidden sm:flex items-center gap-2 p-1.5 rounded-2xl bg-[#181818] border border-[#2a2a2a] mb-6 overflow-x-auto no-scrollbar shadow-lg">
+        {/* HUD DE SECCIONES PILL (SWIPE HORIZONTAL EN MÓVIL, TABLET Y PC) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-full bg-[#0D0D10] border border-white/[0.09] mb-6 overflow-x-auto no-scrollbar shadow-lg">
           <button
             onClick={() => setActiveTab("resumen")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 ${
+            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${
               activeTab === "resumen" 
-                ? "bg-[#E50914] text-white shadow-md shadow-red-950/60" 
-                : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                ? "bg-white text-black shadow-sm" 
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>Resumen Global</span>
+            <span>Resumen</span>
           </button>
           <button
             onClick={() => setActiveTab("finanzas")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 ${
+            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${
               (activeTab === "finanzas" || activeTab === "ventas")
-                ? "bg-[#E50914] text-white shadow-md shadow-red-950/60" 
-                : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                ? "bg-white text-black shadow-sm" 
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
             <span>Finanzas</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/60 text-emerald-300 border border-emerald-500/30 font-mono">
+            <span className={`px-2 py-0.2 rounded-full text-[10px] font-mono ${
+              (activeTab === "finanzas" || activeTab === "ventas")
+                ? "bg-black/10 text-black font-bold"
+                : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/20"
+            }`}>
               {selectedMonthSummary.label.split(" ")[0]} • {formatCurrency(financeConsolidatedStats.realNetProfit)}
             </span>
           </button>
           <button
             onClick={() => setActiveTab("cuentas")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 ${
+            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${
               activeTab === "cuentas" 
-                ? "bg-[#E50914] text-white shadow-md shadow-red-950/60" 
-                : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                ? "bg-white text-black shadow-sm" 
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
             }`}
           >
             <Tv className="w-3.5 h-3.5" />
-            <span>Stock Cuentas ({accounts.length})</span>
+            <span>Cuentas ({accounts.length})</span>
           </button>
           <button
             onClick={() => setActiveTab("vendedores")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 ${
+            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${
               activeTab === "vendedores" 
-                ? "bg-[#E50914] text-white shadow-md shadow-red-950/60" 
-                : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                ? "bg-white text-black shadow-sm" 
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
             }`}
           >
             <Users className="w-3.5 h-3.5" />
             <span>Revendedores ({sellers.length})</span>
           </button>
+          <button
+            onClick={() => setActiveTab("calendario")}
+            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${
+              activeTab === "calendario" 
+                ? "bg-white text-black shadow-sm" 
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>Calendario</span>
+          </button>
           <Link
             href="/soporte-codigos"
             target="_blank"
-            className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition shrink-0 text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+            className="px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.05]"
           >
-            <KeyRound className="w-3.5 h-3.5 text-rose-400" />
-            <span>Extractor de Códigos</span>
+            <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Códigos</span>
             <ExternalLink className="w-3 h-3 text-zinc-500" />
           </Link>
           <button
             onClick={() => setActiveTab("todo")}
-            className={`ml-auto px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
-              activeTab === "todo" ? "bg-zinc-700 text-white font-bold" : "text-zinc-500 hover:text-zinc-300"
+            className={`ml-auto px-3.5 py-2 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${
+              activeTab === "todo" ? "bg-white text-black" : "text-zinc-500 hover:text-zinc-200"
             }`}
           >
-            Mostrar Todo
+            Todo
           </button>
         </div>
 
         {/* FINANCIAL KPI CARDS (RESUMEN FINANCIERO DEL MES ACTIVO / FILTRO) */}
         {(activeTab === "resumen" || activeTab === "todo") && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-8 shp-animate-in">
             {/* Ingresos */}
-            <div className="bg-[#181818] border border-[#2a2a2a] hover:border-zinc-600 rounded-2xl p-3.5 sm:p-5 relative overflow-hidden transition-all duration-300 hover:scale-[1.02] shadow-xl group min-w-0">
+            <div className="shp-bento p-4 sm:p-5 relative overflow-hidden min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Ingresos ({stats.periodLabel})</span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20 shrink-0">
-                  <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Ingresos ({stats.periodLabel})</span>
+                <div className="w-8 h-8 rounded-full bg-emerald-400/10 text-emerald-400 flex items-center justify-center border border-emerald-400/20 shrink-0">
+                  <TrendingUp className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-white mt-2 font-mono tracking-tight truncate">{formatCurrency(stats.totalRevenue)}</div>
-              <div className="text-[10px] sm:text-[11px] text-emerald-400 mt-1 font-semibold truncate flex items-center gap-1">
+              <div className="text-xl sm:text-2xl font-bold text-white mt-2.5 font-mono tracking-tight truncate">{formatCurrency(stats.totalRevenue)}</div>
+              <div className="text-[11px] text-emerald-400 mt-1 font-medium truncate flex items-center gap-1">
                 <span>{stats.salesCount} ventas en el periodo</span>
               </div>
             </div>
 
             {/* Gastos */}
-            <div className="bg-[#181818] border border-[#2a2a2a] hover:border-zinc-600 rounded-2xl p-3.5 sm:p-5 transition-all duration-300 hover:scale-[1.02] shadow-xl group min-w-0">
+            <div className="shp-bento p-4 sm:p-5 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Costos & Gastos</span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center border border-red-500/20 shrink-0">
-                  <TrendingDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Costos & Gastos</span>
+                <div className="w-8 h-8 rounded-full bg-white/[0.06] text-zinc-300 flex items-center justify-center border border-white/10 shrink-0">
+                  <TrendingDown className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-white mt-2 font-mono tracking-tight truncate">{formatCurrency(stats.totalExpenses)}</div>
-              <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-1 font-medium truncate">
+              <div className="text-xl sm:text-2xl font-bold text-white mt-2.5 font-mono tracking-tight truncate">{formatCurrency(stats.totalExpenses)}</div>
+              <div className="text-[11px] text-zinc-400 mt-1 font-medium truncate">
                 {stats.expensesCount} gastos • {stats.activeAccounts} cuentas stock
               </div>
             </div>
@@ -3313,37 +3340,36 @@ export default function OwnerDashboard() {
             {/* Ganancia Neta */}
             <div
               onClick={() => setActiveTab("finanzas")}
-              className="bg-gradient-to-br from-[#1c1c1c] to-[#141414] border border-[#E50914]/50 rounded-2xl p-3.5 sm:p-5 shadow-2xl shadow-red-950/40 relative overflow-hidden transition-all duration-300 hover:scale-[1.02] min-w-0 cursor-pointer"
+              className="shp-bento p-4 sm:p-5 border-emerald-400/35 hover:border-emerald-400/60 relative overflow-hidden min-w-0 cursor-pointer"
               title="Clic para abrir Finanzas e Historial Mes a Mes"
             >
-              <div className="absolute top-0 right-0 w-24 h-24 bg-[#E50914]/10 rounded-full blur-2xl pointer-events-none" />
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5 truncate">
-                  <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#E50914] animate-pulse shrink-0" />
+                <span className="text-[11px] font-bold text-white uppercase tracking-wider flex items-center gap-1.5 truncate">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                   <span className="truncate">Ganancia ({stats.periodLabel})</span>
                 </span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E50914]/20 text-[#E50914] flex items-center justify-center border border-[#E50914]/40 shrink-0">
-                  <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <div className="w-8 h-8 rounded-full bg-emerald-400/15 text-emerald-300 flex items-center justify-center border border-emerald-400/30 shrink-0">
+                  <DollarSign className="w-4 h-4" />
                 </div>
               </div>
-              <div className={`text-xl sm:text-2xl font-black mt-2 font-mono tracking-tight truncate ${stats.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+              <div className={`text-xl sm:text-2xl font-bold mt-2.5 font-mono tracking-tight truncate ${stats.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                 {formatCurrency(stats.netProfit)}
               </div>
-              <div className="text-[10px] sm:text-[11px] text-zinc-300 mt-1 font-bold truncate">
-                Margen: <span className="text-[#E50914] font-black">{stats.marginPercentage}</span>
+              <div className="text-[11px] text-zinc-400 mt-1 font-medium truncate">
+                Margen: <span className="text-white font-semibold">{stats.marginPercentage}</span> • Ver Finanzas →
               </div>
             </div>
 
             {/* Vencimientos Próximos */}
-            <div className="bg-[#181818] border border-[#2a2a2a] hover:border-zinc-600 rounded-2xl p-3.5 sm:p-5 transition-all duration-300 hover:scale-[1.02] shadow-xl group min-w-0">
+            <div className="shp-bento p-4 sm:p-5 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-wider truncate">Vencen en 7 días</span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20 shrink-0">
-                  <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Vencen en 7 días</span>
+                <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20 shrink-0">
+                  <AlertCircle className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-amber-400 mt-2 tracking-tight truncate">{stats.expiringSoon} cuentas</div>
-              <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-1 truncate">
+              <div className="text-xl sm:text-2xl font-bold text-amber-400 mt-2.5 tracking-tight truncate">{stats.expiringSoon} cuentas</div>
+              <div className="text-[11px] text-zinc-400 mt-1 truncate">
                 Requieren renovación
               </div>
             </div>
@@ -3352,7 +3378,7 @@ export default function OwnerDashboard() {
 
         {/* SECCIÓN FINANZAS, CIERRE MENSUAL E HISTORIAL DE CUENTAS MES A MES */}
         {(activeTab === "finanzas" || activeTab === "ventas" || activeTab === "todo") && (
-          <section id="ventas-sheet" className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-3.5 sm:p-6 mb-8 shadow-2xl max-w-full overflow-hidden">
+          <section id="ventas-sheet" className="bg-[#0D0D10] border border-white/[0.09] rounded-3xl p-4 sm:p-6 lg:p-7 mb-8 shadow-2xl max-w-full overflow-hidden shp-animate-in">
             {/* Cabecera Principal */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 pb-5 border-b border-[#282828]">
               <div>
@@ -4784,8 +4810,8 @@ export default function OwnerDashboard() {
 
         {/* TABLA DE GESTIÓN DE CUENTAS INVENTARIO */}
         {(activeTab === "cuentas" || activeTab === "resumen" || activeTab === "todo") && (
-          <section id="cuentas" className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-3.5 sm:p-6 mb-8 shadow-2xl max-w-full overflow-hidden">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#282828]">
+          <section id="cuentas" className="bg-[#0D0D10] border border-white/[0.09] rounded-3xl p-4 sm:p-6 lg:p-7 mb-8 shadow-2xl max-w-full overflow-hidden shp-animate-in">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-white/[0.08]">
               <div>
                 <div className="flex items-center gap-2.5 mb-1.5">
                   <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />
@@ -5194,8 +5220,8 @@ export default function OwnerDashboard() {
 
         {/* SECCIÓN 2: GESTIÓN DE VENDEDORES REGISTRADOS */}
         {(activeTab === "vendedores" || activeTab === "todo") && (
-          <section id="vendedores" className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-3.5 sm:p-6 mb-8 shadow-2xl max-w-full overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#282828]">
+          <section id="vendedores" className="bg-[#0D0D10] border border-white/[0.09] rounded-3xl p-4 sm:p-6 lg:p-7 mb-8 shadow-2xl max-w-full overflow-hidden shp-animate-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-white/[0.08]">
               <div>
                 <div className="flex items-center gap-2.5 mb-1.5">
                   <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />
@@ -5630,11 +5656,11 @@ export default function OwnerDashboard() {
 
         {/* SECCIÓN CALENDARIO DE VENCIMIENTOS Y RECORDATORIOS (EXCLUSIVO OWNER) */}
         {(activeTab === "calendario" || activeTab === "todo") && (
-          <section id="calendario-owner" className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-3.5 sm:p-6 mb-8 shadow-2xl relative overflow-hidden max-w-full">
-            <div className="absolute top-0 right-0 w-80 h-80 bg-[#E50914]/10 rounded-full blur-3xl pointer-events-none" />
+          <section id="calendario-owner" className="bg-[#0D0D10] border border-white/[0.09] rounded-3xl p-4 sm:p-6 lg:p-7 mb-8 shadow-2xl relative overflow-hidden max-w-full shp-animate-in">
+            <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-400/[0.04] rounded-full blur-3xl pointer-events-none" />
 
             {/* Encabezado de Sección */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#282828]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-white/[0.08]">
               <div>
                 <div className="flex items-center gap-2.5">
                   <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />

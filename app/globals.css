@@ -3,28 +3,29 @@
 @tailwind utilities;
 
 :root {
-  --background: #0B0E14;
-  --foreground: #F8FAFC;
-  --surface-primary: #121722;
-  --surface-secondary: #1A2130;
-  --surface-tertiary: #222B3D;
-  --surface-border: rgba(255, 255, 255, 0.08);
-  --surface-border-hover: rgba(255, 255, 255, 0.16);
+  --background: #060607;
+  --foreground: #FAFAFA;
+  --surface-primary: #0D0D10;
+  --surface-secondary: #141418;
+  --surface-tertiary: #1B1B21;
+  --surface-border: rgba(255, 255, 255, 0.09);
+  --surface-border-hover: rgba(255, 255, 255, 0.2);
 
-  /* Brand Accents (Friendly & Balanced) */
-  --brand-accent: #EF4444;
-  --brand-accent-hover: #DC2626;
-  --brand-accent-soft: rgba(239, 68, 68, 0.12);
+  /* Minimalist Shopify-inspired Accents */
+  --brand-emerald: #36F4A4;
+  --brand-emerald-deep: #10B981;
+  --brand-emerald-soft: rgba(54, 244, 164, 0.12);
+  --brand-accent: #FAFAFA;
+  --brand-accent-hover: #E4E4E7;
   --brand-azure: #3B82F6;
-  --brand-azure-soft: rgba(59, 130, 246, 0.12);
 
   /* Backwards compatibility */
   --brand-red: #EF4444;
   --brand-red-hover: #DC2626;
-  --brand-dark: #0B0E14;
-  --brand-card: #121722;
-  --brand-card-hover: #1A2130;
-  --brand-border: rgba(255, 255, 255, 0.08);
+  --brand-dark: #060607;
+  --brand-card: #0D0D10;
+  --brand-card-hover: #141418;
+  --brand-border: rgba(255, 255, 255, 0.09);
   --netflix-red: var(--brand-red);
   --netflix-red-hover: var(--brand-red-hover);
   --netflix-dark: var(--brand-dark);
@@ -34,114 +35,218 @@
 }
 
 html {
-  background-color: #0B0E14 !important;
+  background-color: #060607 !important;
   color-scheme: dark;
   scroll-behavior: smooth;
 }
 
 body {
-  color: #F8FAFC;
-  background-color: #0B0E14 !important;
-  background: #0B0E14 !important;
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'SF Pro Display', Roboto, 'Inter', system-ui, sans-serif;
+  color: #FAFAFA;
+  background-color: #060607 !important;
+  background: #060607 !important;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  letter-spacing: -0.011em;
+  letter-spacing: -0.015em;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* =========================================================================
- * MICROSOFT FLUENT & SAMSUNG ONE UI DESIGN TOKENS
+ * SHOPIFY-INSPIRED MINIMALIST MONOCHROME & MOTION TOKENS
  * ========================================================================= */
 
-/* Tactile Surface Card */
+.shp-header-glass {
+  background: rgba(6, 6, 7, 0.78);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.shp-bento,
 .fluent-card,
 .hp-card,
 .netflix-card {
-  background: #121722;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 1rem;
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  background: #0D0D10;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 1.5rem;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 40px -16px rgba(0, 0, 0, 0.75);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease,
+              background-color 0.25s ease,
+              box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.shp-bento:hover,
 .fluent-card:hover,
 .hp-card:hover,
 .netflix-card:hover {
-  background: #161D2B;
-  border-color: rgba(255, 255, 255, 0.16);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.45);
+  background: #121216;
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-3px);
+  box-shadow: 0 24px 48px -18px rgba(0, 0, 0, 0.85);
 }
 
-/* Calm elevated acrylic surface */
 .glass-panel,
 .glass-card {
-  background: rgba(18, 23, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 1rem;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  background: rgba(13, 13, 16, 0.86);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1.5rem;
+  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-panel:hover,
 .glass-card:hover {
-  background: rgba(22, 29, 43, 0.92);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(18, 18, 22, 0.94);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
-/* Gentle, non-glaring badges */
+.shp-pill-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  color: #09090B;
+  font-weight: 600;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              box-shadow 0.25s ease;
+}
+
+.shp-pill-primary:hover:not(:disabled) {
+  background: #E4E4E7;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.28);
+}
+
+.shp-pill-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.shp-pill-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #FAFAFA;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-weight: 500;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              border-color 0.2s ease;
+}
+
+.shp-pill-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+
 .fluent-badge,
 .hp-pill,
 .netflix-pill {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #E2E8F0;
-  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #E4E4E7;
+  border-radius: 9999px;
   font-weight: 500;
   letter-spacing: 0.01em;
 }
 
-/* Gentle Accent Glow (Eye-friendly, never blinding) */
 .hp-glow,
 .netflix-glow {
-  box-shadow: 0 8px 24px -4px rgba(239, 68, 68, 0.2);
+  box-shadow: 0 12px 32px -8px rgba(54, 244, 164, 0.18);
 }
 
-/* Ergonomic Inputs (Samsung / Microsoft Fluent style) */
+.shp-input,
 .fluent-input {
-  background: #141A25;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #F8FAFC;
-  border-radius: 0.75rem;
-  transition: all 0.18s ease;
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #FAFAFA;
+  border-radius: 0.875rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
+.shp-input:focus,
 .fluent-input:focus {
   outline: none;
-  background: #171E2C;
-  border-color: #3B82F6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  background: #0E0E12;
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08);
 }
 
-/* Custom modern scrollbars */
+/* Subtle minimalist hairline grid backdrop */
+.shp-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+/* Utility to hide scrollbars cleanly on touch swipe rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0B0E14;
+  background: #060607;
 }
 ::-webkit-scrollbar-thumb {
-  background: #232B3C;
+  background: #27272A;
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3F3F46;
 }
 
-/* Smooth Drawer Animations */
+/* Motion Keyframes (Shopify Editorial Fluidity) */
+@keyframes shpFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shpFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) scale(1.03);
+  }
+}
+
+@keyframes shpMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
 @keyframes slideInFromRight {
   0% {
     transform: translateX(100%);
@@ -162,6 +267,42 @@ body {
   }
 }
 
+.shp-animate-in {
+  animation: shpFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.shp-delay-1 { animation-delay: 80ms; }
+.shp-delay-2 { animation-delay: 160ms; }
+.shp-delay-3 { animation-delay: 240ms; }
+.shp-delay-4 { animation-delay: 320ms; }
+
+.shp-float-slow {
+  animation: shpFloatSlow 11s ease-in-out infinite;
+}
+
+.shp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: shpMarquee 32s linear infinite;
+}
+
+.shp-marquee-container:hover .shp-marquee-track {
+  animation-play-state: paused;
+}
+
+/* IntersectionObserver scroll-reveal */
+.shp-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shp-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .animate-drawer-right {
   animation: slideInFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
@@ -169,4 +310,18 @@ body {
 
 .animate-backdrop-fade {
   animation: fadeInBackdrop 0.2s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shp-animate-in,
+  .shp-float-slow,
+  .shp-marquee-track,
+  .animate-drawer-right {
+    animation: none !important;
+  }
+  .shp-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }
