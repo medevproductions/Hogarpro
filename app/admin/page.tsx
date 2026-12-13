@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, Mail, ArrowRight, ArrowLeft, Shield, ShieldCheck, AlertCircle, Tv } from "lucide-react";
+import { Lock, Mail, ArrowRight, ArrowLeft, Shield, ShieldCheck, AlertCircle, Tv, Eye, EyeOff } from "lucide-react";
 import { getCurrentUser } from "@/lib/account-manager";
 import { authenticateWithFirebase } from "@/lib/firebase/auth-service";
 
@@ -13,6 +13,7 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +82,7 @@ export default function AdminLoginPage() {
 
         <div className="bg-[#0D0D10]/95 border border-white/[0.12] rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl">
           {error && (
-            <div className="mb-5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
+            <div role="alert" className="mb-5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span className="leading-relaxed">{error}</span>
             </div>
@@ -89,36 +90,49 @@ export default function AdminLoginPage() {
 
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                Correo Electrónico
+              <label htmlFor="admin-email" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Correo de Administrador
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
+                <Mail className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 pointer-events-none" />
                 <input
+                  id="admin-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@hogarpro.com"
-                  className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500 font-sans"
+                  className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-400 font-sans"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label htmlFor="admin-password" className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Contraseña
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
+                <Lock className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 pointer-events-none" />
                 <input
-                  type="password"
+                  id="admin-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500"
+                  className="w-full shp-input pl-10 pr-11 py-2.5 text-sm placeholder-zinc-400"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  title={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -131,23 +145,28 @@ export default function AdminLoginPage() {
                 <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Ingresar al Panel de Control</span>
+                  <span>Ingresar al Panel Admin</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-center gap-2 text-xs text-zinc-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Acceso protegido con cifrado SSL de extremo a extremo</span>
+          <div className="mt-5 pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span>Acceso solo Administrador</span>
+            </span>
+            <Link href="/login" className="text-white hover:text-emerald-300 underline underline-offset-4 transition">
+              ¿Eres Revendedor? Entrar aquí →
+            </Link>
           </div>
         </div>
       </main>
 
       <footer className="relative z-10 w-full max-w-md mx-auto py-4 text-center">
-        <p className="text-xs text-zinc-500">
-          HogarPro Cloud © 2026. Panel de Gestión Empresarial.
+        <p className="text-xs text-zinc-400">
+          HogarPro Cloud © {new Date().getFullYear()}. Panel de Gestión Empresarial.
         </p>
       </footer>
     </div>

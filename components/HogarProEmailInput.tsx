@@ -48,23 +48,30 @@ export default function HogarProEmailInput({
   };
 
   return (
-    <div className={`relative flex items-center ${className}`}>
-      <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+    <div className={`space-y-1.5 ${className}`}>
+      <div className="relative flex items-center">
+        <Mail className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
 
-      <input
-        id={id}
-        type="text"
-        required={required}
-        disabled={disabled}
-        placeholder={placeholder}
-        value={prefix}
-        onChange={handleChange}
-        className="w-full bg-[#09090B] border border-white/10 rounded-xl pl-10 pr-32 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
-      />
+        <input
+          id={id}
+          type="text"
+          autoComplete="username"
+          required={required}
+          disabled={disabled}
+          placeholder={placeholder}
+          value={prefix}
+          onChange={handleChange}
+          aria-label="Usuario de HogarPro (@hogarpro.com)"
+          className="w-full bg-[#09090B] border border-white/15 rounded-xl pl-10 pr-32 sm:pr-36 py-2.5 text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
+        />
 
-      <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 text-xs font-mono select-none pointer-events-none">
-        <span>@hogarpro.com</span>
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 text-[11px] sm:text-xs font-mono select-none pointer-events-none">
+          <span>@hogarpro.com</span>
+        </div>
       </div>
+      <p className="text-[11px] text-zinc-400 leading-snug">
+        Escribe solo tu usuario{prefix ? <>: se guardará como <span className="font-mono text-zinc-200">{prefix}@hogarpro.com</span></> : " (el sistema agrega @hogarpro.com automáticamente)"}.
+      </p>
     </div>
   );
 }

@@ -23,14 +23,15 @@ import {
   Monitor,
   TrendingUp,
   Smartphone,
-  ChevronRight
+  ChevronRight,
+  Eye,
+  EyeOff
 } from "lucide-react";
 import {
   SystemUser,
+  getCurrentUser,
   syncUsersFromCloud,
-  syncAccountsFromCloud,
-  getCatalogPlatforms,
-  CatalogPlatform
+  syncAccountsFromCloud
 } from "@/lib/account-manager";
 import { authenticateWithFirebase, registerSellerWithFirebase } from "@/lib/firebase/auth-service";
 import LatamPhoneInput from "@/components/LatamPhoneInput";
@@ -41,11 +42,14 @@ type ShowcaseTab = "asignacion" | "finanzas" | "codigos";
 export default function HomeOrSellerCatalogPage() {
   const router = useRouter();
   const [loadingSession, setLoadingSession] = useState(true);
-  const [, setCatalogPlatforms] = useState<CatalogPlatform[]>([]);
+  const [activeUser, setActiveUser] = useState<SystemUser | null>(null);
 
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>("asignacion");
+  const [previewAssignMode, setPreviewAssignMode] = useState<"account" | "profile">("profile");
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showRegPass, setShowRegPass] = useState(false);
   const authCardRef = useRef<HTMLDivElement | null>(null);
 
   // Form fields
@@ -60,31 +64,20 @@ export default function HomeOrSellerCatalogPage() {
   const [loggingIn, setLoggingIn] = useState(false);
 
   useEffect(() => {
-    setCatalogPlatforms(getCatalogPlatforms());
+    setActiveUser(getCurrentUser());
     setLoadingSession(false);
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("error") === "restricted") {
-        setLoginError("Acceso protegido: Ingresa tus credenciales autorizadas para consultar códigos.");
+        setLoginError("Acceso protegido: Ingresa como revendedor o administrador para consultar códigos.");
       } else if (params.get("error") === "login_required") {
-        setLoginError("Inicia sesión con tu cuenta para acceder al portal.");
+        setLoginError("Inicia sesión con tu cuenta para acceder al panel.");
       }
     }
 
     syncUsersFromCloud(true).catch(console.warn);
     syncAccountsFromCloud(true).catch(console.warn);
-
-    const handleCatalogUpdate = () => {
-      setCatalogPlatforms(getCatalogPlatforms());
-    };
-    window.addEventListener("streamhub_catalog_updated", handleCatalogUpdate);
-    window.addEventListener("storage", handleCatalogUpdate);
-
-    return () => {
-      window.removeEventListener("streamhub_catalog_updated", handleCatalogUpdate);
-      window.removeEventListener("storage", handleCatalogUpdate);
-    };
   }, []);
 
   // Scroll-reveal observer for Shopify-style smooth entrance on scroll
@@ -185,6 +178,9 @@ export default function HomeOrSellerCatalogPage() {
     );
   }
 
+  const isActiveAdmin = activeUser?.role === "owner" || (activeUser?.role as string) === "admin";
+  const activeDashboardHref = isActiveAdmin ? "/dashboard/owner" : "/dashboard/seller";
+
   const MARQUEE_ITEMS = [
     "Control por Perfil & Cuenta",
     "Finanzas Limpias Mes a Mes",
@@ -223,11 +219,11 @@ export default function HomeOrSellerCatalogPage() {
 
           {/* Desktop Center Nav */}
           <nav className="hidden lg:flex items-center gap-7 text-xs font-medium text-zinc-400">
-            <a href="#funciones" className="hover:text-white transition-colors">
-              Funciones
-            </a>
             <a href="#vista-previa" className="hover:text-white transition-colors">
               Módulos
+            </a>
+            <a href="#funciones" className="hover:text-white transition-colors">
+              Funciones
             </a>
             <Link href="/soporte-codigos" className="hover:text-white transition-colors">
               Terminal de Códigos
@@ -249,14 +245,21 @@ export default function HomeOrSellerCatalogPage() {
             >
               <span>Admin</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => scrollToAuth("login")}
-              className="shp-pill-primary px-4 py-2 text-xs cursor-pointer"
-            >
-              <span>Entrar</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {activeUser ? (
+              <Link href={activeDashboardHref} className="shp-pill-primary px-4 py-2 text-xs">
+                <span>Ir a mi Panel</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToAuth("login")}
+                className="shp-pill-primary px-4 py-2 text-xs cursor-pointer"
+              >
+                <span>Entrar</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {/* Mobile & Tablet Hamburger */}
             <button
@@ -264,6 +267,7 @@ export default function HomeOrSellerCatalogPage() {
               onClick={() => setMobileNavOpen(true)}
               className="lg:hidden p-2 rounded-full bg-white/[0.06] border border-white/10 text-zinc-200 hover:bg-white/10 transition"
               aria-label="Abrir menú"
+              title="Abrir menú"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -290,7 +294,9 @@ export default function HomeOrSellerCatalogPage() {
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
-                  className="p-1.5 rounded-full bg-white/[0.06] text-zinc-400 hover:text-white border border-white/10"
+                  aria-label="Cerrar menú"
+                  title="Cerrar menú"
+                  className="p-1.5 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white border border-white/10 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -302,16 +308,16 @@ export default function HomeOrSellerCatalogPage() {
                   onClick={() => setMobileNavOpen(false)}
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.05] transition"
                 >
-                  <span>Módulos Interactivos</span>
-                  <ChevronRight className="w-4 h-4 text-zinc-500" />
+                  <span>Módulos</span>
+                  <ChevronRight className="w-4 h-4 text-zinc-400" />
                 </a>
                 <a
                   href="#funciones"
                   onClick={() => setMobileNavOpen(false)}
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.05] transition"
                 >
-                  <span>Características</span>
-                  <ChevronRight className="w-4 h-4 text-zinc-500" />
+                  <span>Funciones</span>
+                  <ChevronRight className="w-4 h-4 text-zinc-400" />
                 </a>
                 <Link
                   href="/soporte-codigos"
@@ -380,22 +386,32 @@ export default function HomeOrSellerCatalogPage() {
 
               {/* Action Pill Strip */}
               <div className="shp-animate-in shp-delay-3 mt-7 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3">
-                <button
-                  type="button"
-                  onClick={() => scrollToAuth("register")}
-                  className="w-full sm:w-auto shp-pill-primary px-6 py-3.5 text-sm cursor-pointer group"
-                >
-                  <span>Comenzar como Revendedor</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-                </button>
+                {activeUser ? (
+                  <Link href={activeDashboardHref} className="w-full sm:w-auto shp-pill-primary px-6 py-3.5 text-sm">
+                    <span>Ir a mi Panel ({activeUser.name})</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => scrollToAuth("register")}
+                    className="w-full sm:w-auto shp-pill-primary px-6 py-3.5 text-sm cursor-pointer group"
+                  >
+                    <span>Crear Cuenta de Revendedor</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                )}
                 <Link
                   href="/soporte-codigos"
                   className="w-full sm:w-auto shp-pill-secondary px-6 py-3.5 text-sm"
                 >
                   <KeyRound className="w-4 h-4 text-emerald-400" />
-                  <span>Extraer Códigos</span>
+                  <span>Terminal de Códigos (Staff)</span>
                 </Link>
               </div>
+              <p className="shp-animate-in shp-delay-3 text-[11px] sm:text-xs text-zinc-400 mt-3 max-w-xl mx-auto lg:mx-0">
+                <strong className="text-zinc-200 font-medium">¿Quién usa cada opción?</strong> Revendedores y Administración gestionan cuentas y códigos desde su cuenta; si eres cliente final, pídele tus códigos directamente a tu revendedor.
+              </p>
 
               {/* Crisp Minimalist Key Metrics */}
               <div className="shp-animate-in shp-delay-4 mt-10 pt-8 border-t border-white/[0.08] grid grid-cols-3 gap-4 max-w-lg mx-auto lg:mx-0 text-left">
@@ -432,18 +448,30 @@ export default function HomeOrSellerCatalogPage() {
                 <div className="flex items-center justify-between gap-2 mb-5">
                   <div>
                     <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                      {authMode === "login" ? "Portal de Acceso" : "Nuevo Revendedor"}
+                      {authMode === "login" ? "Acceso Unificado" : "Registro de Revendedor"}
                     </h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
                       {authMode === "login"
-                        ? "Ingresa con tu usuario o correo autorizado"
-                        : "Crea tu cuenta para operar en segundos"}
+                        ? "Entra como Revendedor o Administrador según tu cuenta"
+                        : "Crea tu usuario de revendedor en segundos"}
                     </p>
                   </div>
-                  <div className="w-9 h-9 rounded-full bg-white/[0.06] border border-white/10 flex items-center justify-center text-emerald-400 shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-white/[0.06] border border-white/10 flex items-center justify-center text-emerald-400 shrink-0" aria-hidden="true">
                     <ShieldCheck className="w-4 h-4" />
                   </div>
                 </div>
+
+                {activeUser && (
+                  <div className="mb-5 p-3.5 rounded-2xl bg-emerald-400/[0.08] border border-emerald-400/25 flex items-center justify-between gap-3">
+                    <div className="min-w-0 text-xs">
+                      <div className="font-semibold text-emerald-300">Sesión iniciada</div>
+                      <div className="text-zinc-200 truncate">{activeUser.name} ({isActiveAdmin ? "Admin" : "Revendedor"})</div>
+                    </div>
+                    <Link href={activeDashboardHref} className="shp-pill-primary px-3.5 py-1.5 text-xs shrink-0">
+                      Abrir Panel
+                    </Link>
+                  </div>
+                )}
 
                 {/* Pill Segmented Control */}
                 <div className="grid grid-cols-2 p-1 bg-[#060607] border border-white/[0.09] rounded-full mb-6">
@@ -478,7 +506,7 @@ export default function HomeOrSellerCatalogPage() {
                 </div>
 
                 {loginError && (
-                  <div className="mb-5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
+                  <div role="alert" className="mb-5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
                     <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{loginError}</span>
                   </div>
@@ -487,38 +515,56 @@ export default function HomeOrSellerCatalogPage() {
                 {authMode === "login" ? (
                   <form onSubmit={handleSellerLogin} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                        Usuario o Correo
+                      <label htmlFor="home-login-email" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                        Usuario o Correo de HogarPro
                       </label>
                       <div className="relative">
-                        <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
+                        <Mail className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 pointer-events-none" />
                         <input
+                          id="home-login-email"
                           type="text"
+                          autoComplete="username"
                           required
                           value={loginEmail}
                           onChange={(e) => setLoginEmail(e.target.value)}
-                          placeholder="usuario o usuario@hogarpro.com"
-                          className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500 font-sans"
+                          placeholder="ej: carlos o admin@hogarpro.com"
+                          className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-400 font-sans"
                         />
                       </div>
+                      {loginEmail.trim() && !loginEmail.includes("@") && (
+                        <p className="text-[11px] text-zinc-400 mt-1">
+                          Se buscará <span className="font-mono text-emerald-300">{loginEmail.trim().toLowerCase()}@hogarpro.com</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-medium text-zinc-300">
+                        <label htmlFor="home-login-pass" className="block text-xs font-medium text-zinc-300">
                           Contraseña
                         </label>
                       </div>
                       <div className="relative">
-                        <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
+                        <Lock className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 pointer-events-none" />
                         <input
-                          type="password"
+                          id="home-login-pass"
+                          type={showLoginPass ? "text" : "password"}
+                          autoComplete="current-password"
                           required
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
                           placeholder="••••••••••••"
-                          className="w-full shp-input pl-10 pr-4 py-2.5 text-sm placeholder-zinc-500"
+                          className="w-full shp-input pl-10 pr-10 py-2.5 text-sm placeholder-zinc-400"
                         />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPass((v) => !v)}
+                          aria-label={showLoginPass ? "Ocultar contraseña" : "Mostrar contraseña"}
+                          title={showLoginPass ? "Ocultar contraseña" : "Mostrar contraseña"}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
                       </div>
                     </div>
 
@@ -540,32 +586,31 @@ export default function HomeOrSellerCatalogPage() {
                 ) : (
                   <form onSubmit={handleSellerRegister} className="space-y-3.5">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="home-reg-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Nombre Completo
                       </label>
                       <input
+                        id="home-reg-name"
                         type="text"
                         required
                         placeholder="ej: Juan Pérez"
                         value={regName}
                         onChange={(e) => setRegName(e.target.value)}
-                        className="w-full shp-input px-3.5 py-2.5 text-sm placeholder-zinc-500"
+                        className="w-full shp-input px-3.5 py-2.5 text-sm placeholder-zinc-400"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                        Usuario / Dirección de Correo
+                      <label htmlFor="home-reg-user" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                        Nombre de Usuario (se creará @hogarpro.com)
                       </label>
                       <HogarProEmailInput
+                        id="home-reg-user"
                         value={regEmail}
                         onChange={(email) => setRegEmail(email)}
                         placeholder="ej: juanperez"
                         required
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
-                        Correo asignado: <span className="text-zinc-300 font-mono font-medium">{regEmail || "usuario@hogarpro.com"}</span>
-                      </p>
                     </div>
 
                     <div>
@@ -581,29 +626,42 @@ export default function HomeOrSellerCatalogPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="home-reg-pass" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Contraseña
                       </label>
-                      <input
-                        type="password"
-                        required
-                        placeholder="Mínimo 6 caracteres"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full shp-input px-3.5 py-2.5 text-sm placeholder-zinc-500"
-                      />
+                      <div className="relative">
+                        <input
+                          id="home-reg-pass"
+                          type={showRegPass ? "text" : "password"}
+                          minLength={6}
+                          required
+                          placeholder="Mínimo 6 caracteres"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          className="w-full shp-input pl-3.5 pr-10 py-2.5 text-sm placeholder-zinc-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPass((v) => !v)}
+                          aria-label={showRegPass ? "Ocultar contraseña" : "Mostrar contraseña"}
+                          title={showRegPass ? "Ocultar contraseña" : "Mostrar contraseña"}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          {showRegPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
 
                     <button
                       type="submit"
-                      disabled={loggingIn || !regName || !regEmail || !regPassword}
+                      disabled={loggingIn || !regName || !regEmail || regPassword.trim().length < 6}
                       className="w-full mt-2 py-3 px-5 shp-pill-primary text-sm disabled:opacity-45 cursor-pointer"
                     >
                       {loggingIn ? (
                         <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                       ) : (
                         <>
-                          <span>Crear Cuenta</span>
+                          <span>Crear Cuenta de Revendedor</span>
                           <ArrowRight className="w-4 h-4" />
                         </>
                       )}
@@ -611,13 +669,13 @@ export default function HomeOrSellerCatalogPage() {
                   </form>
                 )}
 
-                <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-zinc-400">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Cifrado Cloud Firebase</span>
+                    <span>Acceso unificado seguro</span>
                   </span>
-                  <Link href="/admin" className="text-zinc-300 hover:text-white underline-offset-4 hover:underline transition">
-                    Acceso Admin
+                  <Link href="/admin" className="text-zinc-200 hover:text-white underline-offset-4 hover:underline transition">
+                    Acceso directo Admin
                   </Link>
                 </div>
               </div>
@@ -698,36 +756,38 @@ export default function HomeOrSellerCatalogPage() {
                 <div>
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 mb-3">
                     <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                    Control Granular de Cupos
+                    Panel Administrador • Asignación Perfil / Cuenta
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                     Vende por Perfil individual o la Cuenta completa
                   </h3>
                   <p className="text-sm text-zinc-400 mt-3 leading-relaxed">
-                    Elige exactamente qué perfiles asignar a cada revendedor con bloqueo visual en tiempo real de cupos vendidos, o entrega la cuenta entera con un solo clic.
+                    {previewAssignMode === "account"
+                      ? "Modo Cuenta completa: entrega todos los perfiles de la cuenta a un revendedor o cliente exclusivo en un solo clic."
+                      : "Modo Perfil: asigna 1 o varios perfiles específicos (P4 y P5 libres) manteniendo protegidos los ya vendidos."}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-[#070709] border border-white/10 p-4 space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-white/[0.08] pb-3">
                     <span className="font-mono text-zinc-300 truncate">cuenta.4k@hogarpro.com</span>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-400/10 text-emerald-300 border border-emerald-400/20 text-[10px] font-medium">
-                      2/5 disponibles
+                      {previewAssignMode === "account" ? "5/5 cuenta completa" : "2/5 libres"}
                     </span>
                   </div>
                   <div className="grid grid-cols-5 gap-1.5">
                     {[
-                      { num: 1, label: "Carlos", free: false },
-                      { num: 2, label: "Carlos", free: false },
-                      { num: 3, label: "Owner", free: false },
-                      { num: 4, label: "Libre", free: true },
-                      { num: 5, label: "Libre", free: true }
+                      { num: 1, label: previewAssignMode === "account" ? "Completa" : "Carlos", free: false },
+                      { num: 2, label: previewAssignMode === "account" ? "Completa" : "Carlos", free: false },
+                      { num: 3, label: previewAssignMode === "account" ? "Completa" : "Owner", free: false },
+                      { num: 4, label: previewAssignMode === "account" ? "Completa" : "Libre", free: previewAssignMode === "profile" },
+                      { num: 5, label: previewAssignMode === "account" ? "Completa" : "Libre", free: previewAssignMode === "profile" }
                     ].map((s) => (
                       <div
                         key={s.num}
                         className={`p-2 rounded-xl border text-center transition ${
                           s.free
                             ? "bg-emerald-400/10 border-emerald-400/30 text-emerald-300"
-                            : "bg-zinc-900 border-white/10 text-zinc-500"
+                            : "bg-zinc-900 border-white/10 text-zinc-400"
                         }`}
                       >
                         <div className="font-mono font-bold text-xs">P{s.num}</div>
@@ -735,13 +795,32 @@ export default function HomeOrSellerCatalogPage() {
                       </div>
                     ))}
                   </div>
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <span className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-zinc-200">
-                      Cuenta
-                    </span>
-                    <span className="px-3 py-1 rounded-full bg-white text-black font-semibold text-[11px]">
-                      Perfil (2/5)
-                    </span>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[10px] text-zinc-400">Simula modo:</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAssignMode("account")}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                          previewAssignMode === "account"
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] border border-white/10 text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        Cuenta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAssignMode("profile")}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                          previewAssignMode === "profile"
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] border border-white/10 text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        Perfil (2/5)
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -752,7 +831,7 @@ export default function HomeOrSellerCatalogPage() {
                 <div>
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 mb-3">
                     <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                    Contabilidad Independiente
+                    Panel Administrador • Finanzas Mensuales
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                     Cada mes inicia en cero, sin perder el historial anterior
@@ -779,7 +858,7 @@ export default function HomeOrSellerCatalogPage() {
                     </div>
                     <div className="text-right font-mono">
                       <div className="text-sm font-bold text-white">+$480.00</div>
-                      <div className="text-[10px] text-zinc-400">Ver cuentas</div>
+                      <div className="text-[10px] text-emerald-300 font-medium">Historial archivado</div>
                     </div>
                   </div>
                 </div>
@@ -791,7 +870,7 @@ export default function HomeOrSellerCatalogPage() {
                 <div>
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-zinc-300 mb-3">
                     <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                    Extracción Automática
+                    Admin &amp; Revendedores • Códigos en Vivo
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                     Códigos de inicio, hogar y viaje en segundos
@@ -863,7 +942,7 @@ export default function HomeOrSellerCatalogPage() {
 
       {/* MINIMALIST FOOTER */}
       <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
           <div className="flex items-center gap-2 text-zinc-300 font-medium">
             <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
             <span>HogarPro Cloud © 2026. Todos los derechos reservados.</span>

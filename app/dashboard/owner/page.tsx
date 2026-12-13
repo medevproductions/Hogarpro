@@ -66,9 +66,13 @@ import {
   LogOut,
   Monitor,
   History,
-  Archive
+  Archive,
+  MessageCircle,
+  AlertTriangle,
+  RotateCcw
 } from "lucide-react";
 import { formatCurrency, formatDate, formatLocalYMD, parseLocalDateOnly, addOneMonthSameDay } from "@/lib/utils";
+import { copyToClipboard, buildWhatsAppUrl } from "@/lib/clipboard";
 import LatamPhoneInput from "@/components/LatamPhoneInput";
 import HogarProEmailInput from "@/components/HogarProEmailInput";
 import {
@@ -258,6 +262,10 @@ export default function OwnerDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [platformFilter, setPlatformFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [accountSortBy, setAccountSortBy] = useState<"expiration" | "recent" | "email" | "free_slots">("expiration");
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [copiedFeedback, setCopiedFeedback] = useState<string | null>(null);
+  const [showModalAccountPassword, setShowModalAccountPassword] = useState(false);
 
   // Lista de Plataformas del Catálogo (Configurable por el Admin)
   const [catalogPlatforms, setCatalogPlatforms] = useState<CatalogPlatform[]>([]);
@@ -302,6 +310,7 @@ export default function OwnerDashboard() {
   const [selectedScreenNumbers, setSelectedScreenNumbers] = useState<number[]>([]);
   const [assignSalePrice, setAssignSalePrice] = useState<number>(3.0);
   const [assignPriceManuallyEdited, setAssignPriceManuallyEdited] = useState<boolean>(false);
+  const [assignPaymentMethod, setAssignPaymentMethod] = useState<"efectivo" | "nequi" | "daviplata" | "transferencia" | "binance" | "otro">("efectivo");
   const [allowAccountSwitchInAssign, setAllowAccountSwitchInAssign] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({});
 
@@ -331,12 +340,15 @@ export default function OwnerDashboard() {
   // CALENDARIO DE VENCIMIENTOS Y RECORDATORIOS (EXCLUSIVO OWNER)
   const [calendarReminders, setCalendarReminders] = useState<CalendarReminder[]>([]);
   const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(new Date());
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() => formatLocalYMD());
   const [newReminderTitle, setNewReminderTitle] = useState("");
   const [newReminderCategory, setNewReminderCategory] = useState<"renovacion" | "cobro" | "proveedor" | "general">("renovacion");
   const [newReminderPriority, setNewReminderPriority] = useState<"urgente" | "normal" | "alta">("normal");
   const [reminderFilter, setReminderFilter] = useState<"all" | "pending" | "completed">("all");
   const [calendarViewTab, setCalendarViewTab] = useState<"cuentas" | "recordatorios" | "proximos">("cuentas");
+  const [calendarListMode, setCalendarListMode] = useState<"selected_day" | "expiring" | "expired">("selected_day");
+  const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
+  const [activeChartBarIndex, setActiveChartBarIndex] = useState<number | null>(null);
 
   // LIBRO DE VENTAS (SHEET)
   const [sales, setSales] = useState<SaleRecord[]>([]);
@@ -402,7 +414,7 @@ export default function OwnerDashboard() {
     notes: string;
   }>({
     id: "",
-    date: new Date().toISOString().split("T")[0],
+    date: formatLocalYMD(),
     title: "",
     category: "proveedor",
     amount: 0,
@@ -483,7 +495,7 @@ export default function OwnerDashboard() {
           const diffDays = Math.round((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
           if (diffDays < 0) {
             calculatedStatus = "expired";
-          } else if (diffDays <= 5) {
+          } else if (diffDays <= 7) {
             calculatedStatus = "expiring";
           }
         }
@@ -541,7 +553,7 @@ export default function OwnerDashboard() {
         return;
       }
       if (tabParam && ["resumen", "finanzas", "ventas", "cuentas", "vendedores", "calendario", "catalogo", "todo"].includes(tabParam)) {
-        setActiveTab(tabParam === "ventas" ? "finanzas" : (tabParam as any));
+        setActiveTab(tabParam === "ventas" ? "finanzas" : tabParam === "catalogo" ? "cuentas" : (tabParam as any));
       }
     }
 
@@ -627,7 +639,7 @@ export default function OwnerDashboard() {
     const converted: SystemUser[] = newSellers.map(s => ({
       id: s.id,
       name: s.name,
-      email: s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@ventas.com`,
+      email: s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@hogarpro.com`,
       phone: s.phone,
       role: "seller",
       status: s.status,
@@ -707,7 +719,97 @@ export default function OwnerDashboard() {
     screens: undefined
   });
 
-  // FILTRADO DINÁMICO DE CUENTAS (Búsqueda + Estado + Ordenamiento por Vencimiento)
+  // Helper para copiar texto con feedback visual claro en toda la página
+  const handleCopyText = async (text: string, label: string) => {
+    const ok = await copyToClipboard(text);
+    setCopiedFeedback(ok ? `${label} copiado` : `No se pudo copiar ${label.toLowerCase()}`);
+    setTimeout(() => setCopiedFeedback(null), 2500);
+  };
+
+  // Acciones en lote sobre cuentas seleccionadas en Stock de Cuentas
+  const handleToggleSelectAccount = (id: string) => {
+    setSelectedAccountIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkUpdateVerification = (status: "verified" | "payment_failed" | "failed") => {
+    if (selectedAccountIds.length === 0) return;
+    const selectedSet = new Set(selectedAccountIds);
+    const nowTs = new Date().toISOString();
+    const updated = accounts.map((a) =>
+      selectedSet.has(a.id) ? { ...a, isVerified: status, updated_at: nowTs } : a
+    );
+    persistAccounts(updated);
+    setSelectedAccountIds([]);
+    const statusLabel = status === "verified" ? "Funciona" : status === "payment_failed" ? "Caída por pago" : "Falla";
+    setSaleSuccessMessage(`${selectedSet.size} cuenta(s) actualizadas a "${statusLabel}".`);
+    setTimeout(() => setSaleSuccessMessage(null), 3500);
+  };
+
+  const handleBulkRenewOneMonth = () => {
+    if (selectedAccountIds.length === 0) return;
+    const selectedSet = new Set(selectedAccountIds);
+    const todayStr = formatLocalYMD();
+    const nowTs = new Date().toISOString();
+    const updated = accounts.map((a) => {
+      if (!selectedSet.has(a.id)) return a;
+      const baseDate = a.expirationDate && a.expirationDate >= todayStr ? a.expirationDate : todayStr;
+      const nextExp = addOneMonthSameDay(baseDate);
+      return {
+        ...a,
+        expirationDate: nextExp,
+        status: (a.profilesOccupied > 0 ? "assigned" : "available") as StreamingAccount["status"],
+        updated_at: nowTs
+      };
+    });
+    persistAccounts(updated);
+    setSelectedAccountIds([]);
+    setSaleSuccessMessage(`${selectedSet.size} cuenta(s) renovadas +1 mes (mismo día).`);
+    setTimeout(() => setSaleSuccessMessage(null), 3500);
+  };
+
+  const handleBulkDeleteAccounts = () => {
+    if (selectedAccountIds.length === 0) return;
+    if (!confirm(`¿Eliminar permanentemente las ${selectedAccountIds.length} cuenta(s) seleccionadas del inventario? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+    const selectedSet = new Set(selectedAccountIds);
+    selectedSet.forEach((id) => deleteStoredAccount(id));
+    setAccounts((prev) => prev.filter((a) => !selectedSet.has(a.id)));
+    setSelectedAccountIds([]);
+    setSaleSuccessMessage(`${selectedSet.size} cuenta(s) eliminadas del inventario.`);
+    setTimeout(() => setSaleSuccessMessage(null), 3500);
+  };
+
+  const handleExportAccountsExcel = () => {
+    if (filteredAccounts.length === 0) {
+      alert("No hay cuentas visibles para exportar con los filtros actuales.");
+      return;
+    }
+    const exportRows = filteredAccounts.map((a) => {
+      const st = getAccountScreenStats(a);
+      return {
+        "Plataforma": a.platform,
+        "Correo": a.email,
+        "Clave": a.password,
+        "País": a.country || "Global",
+        "Verificación": getVerificationStatus(a.isVerified) === "verified" ? "Funciona" : getVerificationStatus(a.isVerified) === "payment_failed" ? "Caída por pago" : "Falla",
+        "Perfiles Ocupados": `${st.occupiedCount}/${st.total}`,
+        "Modalidad": st.isFullSellerAccount ? "Cuenta completa" : st.isPartial ? "Por Perfiles" : "Disponible",
+        "Revendedor / Cliente": a.customerName ? `${a.seller} (${a.customerName})` : a.seller,
+        "Vencimiento": a.expirationDate || "Sin fecha",
+        "Costo Mensual ($)": a.monthlyCost,
+        "Notas": a.notes || ""
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Stock de Cuentas");
+    XLSX.writeFile(wb, `Stock_Cuentas_HogarPro_${formatLocalYMD()}.xlsx`);
+  };
+
+  // FILTRADO DINÁMICO DE CUENTAS (Búsqueda + Plataforma + Estado + Ordenamiento)
   const filteredAccounts = useMemo(() => {
     return accounts
       .filter((acc) => {
@@ -720,8 +822,11 @@ export default function OwnerDashboard() {
           acc.platform.toLowerCase().includes(q) ||
           acc.seller.toLowerCase().includes(q) ||
           sellerNamesInScreens.includes(q) ||
+          (acc.customerName && acc.customerName.toLowerCase().includes(q)) ||
           (acc.country && acc.country.toLowerCase().includes(q)) ||
           (acc.notes && acc.notes.toLowerCase().includes(q));
+
+        const matchPlatform = platformFilter === "all" || acc.platform === platformFilter;
 
         // Coincidencia inteligente de estado
         let matchStatus = true;
@@ -734,6 +839,8 @@ export default function OwnerDashboard() {
             matchStatus = stats.isPartial;
           } else if (statusFilter === "expiring") {
             matchStatus = acc.status === "expiring" || acc.status === "expired";
+          } else if (statusFilter === "expired") {
+            matchStatus = acc.status === "expired";
           } else if (statusFilter === "verified") {
             matchStatus = getVerificationStatus(acc.isVerified) === "verified";
           } else if (statusFilter === "payment_failed") {
@@ -743,17 +850,27 @@ export default function OwnerDashboard() {
           }
         }
 
-        return matchSearch && matchStatus;
+        return matchSearch && matchPlatform && matchStatus;
       })
       .sort((a, b) => {
-        // Cuentas por vencer (o ya vencidas) más arriba
         const parseTime = (dateStr?: string) => {
           const parsed = parseLocalDateOnly(dateStr);
           return parsed ? parsed.getTime() : Number.MAX_SAFE_INTEGER;
         };
+        if (accountSortBy === "email") {
+          return a.email.localeCompare(b.email);
+        }
+        if (accountSortBy === "free_slots") {
+          return getAccountScreenStats(b).availableCount - getAccountScreenStats(a).availableCount;
+        }
+        if (accountSortBy === "recent") {
+          const tA = new Date(a.updated_at || a.createdAt || 0).getTime();
+          const tB = new Date(b.updated_at || b.createdAt || 0).getTime();
+          return tB - tA;
+        }
         return parseTime(a.expirationDate) - parseTime(b.expirationDate);
       });
-  }, [accounts, searchQuery, statusFilter]);
+  }, [accounts, searchQuery, platformFilter, statusFilter, accountSortBy]);
 
   // CÁLCULO DE KPIs EN TIEMPO REAL (RESPETA MES NUEVO Y FILTRO DEL HEADER)
   const stats = useMemo(() => {
@@ -785,6 +902,12 @@ export default function OwnerDashboard() {
       const diffDays = Math.round((exp.getTime() - todayLocal.getTime()) / (1000 * 3600 * 24));
       return diffDays >= 0 && diffDays <= 7;
     }).length;
+    const expiredCount = accounts.filter((a) => {
+      const exp = parseLocalDateOnly(a.expirationDate);
+      if (!exp) return false;
+      const diffDays = Math.round((exp.getTime() - todayLocal.getTime()) / (1000 * 3600 * 24));
+      return diffDays < 0;
+    }).length;
 
     const periodLabel =
       dateFilter === "last_month"
@@ -796,12 +919,15 @@ export default function OwnerDashboard() {
     return {
       totalRevenue: totalIncome,
       totalExpenses,
+      salesAccountCost,
+      opExpensesTotal,
       netProfit,
       marginPercentage: `${netProfit >= 0 ? "+" : ""}${margin}%`,
       activeAccounts: accounts.length,
       salesCount: periodSales.length,
       expensesCount: periodExpenses.length,
       expiringSoon: expiringCount,
+      expiredCount,
       periodLabel
     };
   }, [accounts, sales, expenses, dateFilter, currentCalendarMonthKey]);
@@ -841,7 +967,7 @@ export default function OwnerDashboard() {
 
     const detalSales = selectedMonthSales.filter((s) => s.type === "detal");
     const mayorSales = selectedMonthSales.filter((s) => s.type === "mayor");
-    const physicalSales = selectedMonthSales.filter((s) => s.isPhysicalSale || s.paymentMethod === "efectivo");
+    const cashSales = selectedMonthSales.filter((s) => s.paymentMethod === "efectivo");
 
     const detalRevenue = detalSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
     const detalProfit = detalSales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
@@ -849,9 +975,7 @@ export default function OwnerDashboard() {
     const mayorRevenue = mayorSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
     const mayorProfit = mayorSales.reduce((acc, s) => acc + Number(s.profit || 0), 0);
 
-    const cashRevenue = selectedMonthSales
-      .filter((s) => s.paymentMethod === "efectivo")
-      .reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
+    const cashRevenue = cashSales.reduce((acc, s) => acc + Number(s.salePrice || 0), 0);
 
     const digitalRevenue = selectedMonthSales
       .filter((s) => s.paymentMethod !== "efectivo")
@@ -868,7 +992,7 @@ export default function OwnerDashboard() {
       mayorCount: mayorSales.length,
       mayorRevenue,
       mayorProfit,
-      physicalCount: physicalSales.length,
+      physicalCount: cashSales.length,
       cashRevenue,
       digitalRevenue
     };
@@ -964,6 +1088,7 @@ export default function OwnerDashboard() {
 
     type AccountHistoryMovement = {
       id: string;
+      accountId?: string;
       date: string;
       source: "sale" | "assignment";
       platform: string;
@@ -990,6 +1115,7 @@ export default function OwnerDashboard() {
               : "Perfil / Detal";
       return {
         id: s.id,
+        accountId: s.accountId,
         date: s.date,
         source: "sale",
         platform: s.platform,
@@ -1029,17 +1155,18 @@ export default function OwnerDashboard() {
         const slotNumbers = monthSlots.map((s) => `#${s.screenNumber}`).join(", ");
         movements.push({
           id: `acc-mov-${acc.id}-${monthKey}`,
+          accountId: acc.id,
           date: firstAssignedAt,
           source: "assignment",
           platform: acc.platform,
           email: acc.email,
           modeLabel: isFull ? "Cuenta" : monthSlots.length === 1 ? `Perfil #${monthSlots[0].screenNumber}` : `Perfiles ${slotNumbers}`,
           counterparty,
-          paymentMethod: "inventario",
+          paymentMethod: "stock",
           salePrice: 0,
           costPrice: Number(acc.monthlyCost || 0),
           profit: 0,
-          notes: acc.notes || "Movimiento de inventario"
+          notes: acc.notes || "Asignación desde Stock (sin venta cobrada en Libro)"
         });
       }
     });
@@ -1065,7 +1192,8 @@ export default function OwnerDashboard() {
 
       const closure = monthlyClosures.find((c) => c.monthKey === monthKey);
       const isCurrent = monthKey === currentCalendarMonthKey;
-      const isClosed = Boolean(closure) || monthKey < currentCalendarMonthKey;
+      const hasSavedClosure = Boolean(closure);
+      const isClosed = hasSavedClosure || monthKey < currentCalendarMonthKey;
       const isBrandNewCleanMonth =
         isCurrent &&
         !isClosed &&
@@ -1078,6 +1206,7 @@ export default function OwnerDashboard() {
         label: formatMonthLabel(monthKey),
         isCurrent,
         isClosed,
+        hasSavedClosure,
         isBrandNewCleanMonth,
         closure,
         salesCount: mSales.length,
@@ -1104,6 +1233,7 @@ export default function OwnerDashboard() {
         label: formatMonthLabel(selectedFinanceMonth),
         isCurrent: selectedFinanceMonth === currentCalendarMonthKey,
         isClosed: selectedFinanceMonth < currentCalendarMonthKey,
+        hasSavedClosure: false,
         isBrandNewCleanMonth: true,
         closure: undefined,
         salesCount: 0,
@@ -1346,7 +1476,8 @@ export default function OwnerDashboard() {
   const handleTodayCalendar = () => {
     const now = new Date();
     setCurrentCalendarDate(now);
-    setSelectedCalendarDate(now.toISOString().split("T")[0]);
+    setSelectedCalendarDate(formatLocalYMD(now));
+    setCalendarListMode("selected_day");
   };
 
   // AGREGAR RECORDATORIO
@@ -1378,6 +1509,7 @@ export default function OwnerDashboard() {
 
   // ABRIR MODAL PARA REGISTRAR VENTA
   const handleOpenCreateSale = (preselectedAccount?: StreamingAccount) => {
+    setEditingSaleId(null);
     const firstPlat = preselectedAccount
       ? catalogPlatforms.find((p) => p.name === preselectedAccount.platform) || catalogPlatforms[0]
       : catalogPlatforms[0];
@@ -1387,11 +1519,15 @@ export default function OwnerDashboard() {
       preselectedAccount && preStats?.isFullSellerAccount
     );
     const saleType: "detal" | "mayor" = isResellerAccount ? "mayor" : "detal";
-    const defCost = preselectedAccount ? (preselectedAccount.monthlyCost ?? 0) : (firstPlat?.defaultCost ?? 0);
+    const rawFullCost = preselectedAccount ? Number(preselectedAccount.monthlyCost ?? 0) : Number(firstPlat?.defaultCost ?? 0);
+    const defCost =
+      preselectedAccount && saleType === "detal"
+        ? Number((rawFullCost / Math.max(1, preselectedAccount.maxProfiles || 5)).toFixed(2))
+        : rawFullCost;
     const defPrice = isResellerAccount
       ? (firstPlat?.wholesalePrice || 3.0)
       : (firstPlat?.retailPrice || firstPlat?.price || 3.5);
-    const defProfit = Math.max(0, defPrice - defCost);
+    const defProfit = Math.max(0, Number((defPrice - defCost).toFixed(2)));
     const firstAvailableScreen = preStats?.availableScreens[0]?.screenNumber ?? null;
 
     setSaleForm({
@@ -1417,11 +1553,61 @@ export default function OwnerDashboard() {
     setIsSaleModalOpen(true);
   };
 
-  // GUARDAR VENTA EN EL LIBRO
+  // ABRIR MODAL PARA EDITAR VENTA EXISTENTE
+  const handleOpenEditSale = (sale: SaleRecord) => {
+    setEditingSaleId(sale.id);
+    setSaleForm({
+      id: sale.id,
+      type: sale.type,
+      platform: sale.platform,
+      selectedAccountId: sale.accountId || "manual",
+      accountEmail: sale.accountEmail || "",
+      customerName: sale.customerName,
+      customerContact: sale.customerContact || "",
+      paymentMethod: sale.paymentMethod,
+      costPrice: Number(sale.costPrice || 0),
+      salePrice: Number(sale.salePrice || 0),
+      profit: Number(sale.profit || 0),
+      notes: sale.notes || "",
+      isPhysicalSale: Boolean(sale.isPhysicalSale),
+      selectedScreenNumber: null
+    });
+    setIsSaleModalOpen(true);
+  };
+
+  // GUARDAR VENTA EN EL LIBRO (CREAR O EDITAR)
   const handleSaveSale = (e: React.FormEvent) => {
     e.preventDefault();
     if (!saleForm.customerName.trim() || !saleForm.platform) {
       alert("Por favor indica el cliente y la plataforma de la venta.");
+      return;
+    }
+
+    if (editingSaleId) {
+      const existingSale = sales.find((s) => s.id === editingSaleId);
+      const updatedRecord: SaleRecord = {
+        id: editingSaleId,
+        date: existingSale?.date || new Date().toISOString(),
+        type: saleForm.type,
+        platform: saleForm.platform,
+        accountId: saleForm.selectedAccountId !== "manual" ? saleForm.selectedAccountId : existingSale?.accountId,
+        accountEmail: saleForm.accountEmail,
+        customerName: saleForm.customerName.trim(),
+        customerContact: saleForm.customerContact.trim() || undefined,
+        paymentMethod: saleForm.paymentMethod,
+        costPrice: Number(saleForm.costPrice) || 0,
+        salePrice: Number(saleForm.salePrice) || 0,
+        profit: Number(saleForm.profit) || 0,
+        notes: saleForm.notes.trim() || undefined,
+        isPhysicalSale: saleForm.isPhysicalSale
+      };
+      const updatedSales = sales.map((s) => (s.id === editingSaleId ? updatedRecord : s));
+      setSales(updatedSales);
+      saveStoredSales(updatedSales);
+      setEditingSaleId(null);
+      setIsSaleModalOpen(false);
+      setSaleSuccessMessage(`Venta de ${updatedRecord.customerName} actualizada (${formatCurrency(updatedRecord.profit)} ganancia).`);
+      setTimeout(() => setSaleSuccessMessage(null), 3500);
       return;
     }
 
@@ -1526,7 +1712,11 @@ export default function OwnerDashboard() {
 
   // ELIMINAR REGISTRO DE VENTA
   const handleDeleteSale = (saleId: string) => {
-    if (confirm("¿Estás seguro de eliminar este registro del libro de ventas?")) {
+    const targetSale = sales.find((s) => s.id === saleId);
+    const linkedWarning = targetSale?.accountId
+      ? "\n\nNota: eliminar esta venta del libro NO libera automáticamente el perfil o cuenta en Stock de Cuentas. Si deseas liberar el cupo, hazlo desde Stock de Cuentas."
+      : "";
+    if (confirm(`¿Estás seguro de eliminar este registro del libro de ventas?${linkedWarning}`)) {
       const updated = sales.filter((s) => s.id !== saleId);
       setSales(updated);
       deleteStoredSaleRecord(saleId, updated);
@@ -1553,7 +1743,7 @@ export default function OwnerDashboard() {
     const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Libro de Ventas");
-    XLSX.writeFile(wb, `Libro_Ventas_HogarPro_${new Date().toISOString().split("T")[0]}.xlsx`);
+    XLSX.writeFile(wb, `Libro_Ventas_HogarPro_${formatLocalYMD()}.xlsx`);
   };
 
   // ABRIR MODAL PARA REGISTRAR GASTO
@@ -1561,7 +1751,7 @@ export default function OwnerDashboard() {
     setEditingExpenseId(null);
     setExpenseForm({
       id: `exp-${Date.now()}`,
-      date: new Date().toISOString().split("T")[0],
+      date: formatLocalYMD(),
       title: "",
       category: "proveedor",
       amount: 0,
@@ -1654,7 +1844,7 @@ export default function OwnerDashboard() {
     const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Libro de Gastos");
-    XLSX.writeFile(wb, `Libro_Gastos_HogarPro_${new Date().toISOString().split("T")[0]}.xlsx`);
+    XLSX.writeFile(wb, `Libro_Gastos_HogarPro_${formatLocalYMD()}.xlsx`);
   };
 
   // GESTIÓN DEL CATÁLOGO DE PLATAFORMAS (CREAR / EDITAR / ELIMINAR)
@@ -1712,6 +1902,7 @@ export default function OwnerDashboard() {
   // ABRIR MODAL CREAR CUENTA
   const handleOpenCreateModal = () => {
     setEditingAccountId(null);
+    setShowModalAccountPassword(false);
     const firstPlat = catalogPlatforms[0] || {
       name: "Netflix Premium 4K",
       defaultProfiles: 5,
@@ -1745,10 +1936,14 @@ export default function OwnerDashboard() {
     setIsAccountModalOpen(true);
   };
 
-  // ABRIR MODAL EDITAR CUENTA
-  const handleOpenEditModal = (acc: StreamingAccount) => {
+  // ABRIR MODAL EDITAR CUENTA (OPCIONAL: PRELLENAR RENOVACIÓN +1 MES)
+  const handleOpenEditModal = (acc: StreamingAccount, prefillRenew: boolean = false) => {
     setEditingAccountId(acc.id);
+    setShowModalAccountPassword(false);
     setIsExpDateManuallyEdited(true);
+    const todayStr = formatLocalYMD();
+    const baseExp = acc.expirationDate && acc.expirationDate >= todayStr ? acc.expirationDate : todayStr;
+    const nextExp = prefillRenew ? addOneMonthSameDay(baseExp) : acc.expirationDate;
     const normalizedScreens = normalizeAccountScreens(acc);
     const stats = getAccountScreenStats({ ...acc, screens: normalizedScreens });
     setFormData({
@@ -1759,7 +1954,7 @@ export default function OwnerDashboard() {
       profilesOccupied: stats.occupiedCount,
       seller: acc.seller,
       purchaseDate: acc.purchaseDate,
-      expirationDate: acc.expirationDate,
+      expirationDate: nextExp,
       monthlyCost: acc.monthlyCost,
       monthlyIncome: acc.monthlyIncome,
       notes: acc.notes || "",
@@ -1956,6 +2151,7 @@ export default function OwnerDashboard() {
     setAssignMode(initialMode);
     setSelectedScreenNumbers(initialScreens);
     setAssignPriceManuallyEdited(false);
+    setAssignPaymentMethod("efectivo");
     setSelectedSellerToAssign(
       preselectedSellerId !== undefined
         ? preselectedSellerId
@@ -2081,7 +2277,7 @@ export default function OwnerDashboard() {
         accountEmail: assigningAccount.email,
         customerName: `${selectedSeller.name} (${screensLabel})`,
         customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
-        paymentMethod: "efectivo",
+        paymentMethod: assignPaymentMethod,
         costPrice,
         salePrice,
         profit,
@@ -2188,7 +2384,7 @@ export default function OwnerDashboard() {
           accountEmail: assigningAccount.email,
           customerName: `${selectedSeller.name} (Cuenta)`,
           customerContact: (selectedSeller.phone && selectedSeller.phone !== "Sin teléfono") ? selectedSeller.phone : undefined,
-          paymentMethod: "efectivo",
+          paymentMethod: assignPaymentMethod,
           costPrice,
           salePrice,
           profit,
@@ -2213,10 +2409,12 @@ export default function OwnerDashboard() {
   // DESASIGNACIÓN DIRECTA RÁPIDA (DEVOLVER TODA LA CUENTA A STOCK LIBRE)
   const handleQuickUnassign = async (acc: StreamingAccount) => {
     const stats = getAccountScreenStats(acc);
-    if (acc.assignmentType === "screens" || stats.soldByOwnerScreens.length > 0 || stats.distinctSellers.length > 1) {
-      if (!confirm(`¿Deseas liberar todos los ${stats.occupiedCount} perfiles vendidos/asignados de "${acc.email}" y devolver la cuenta completa a stock libre?`)) {
-        return;
-      }
+    const occLabel =
+      stats.occupiedCount > 0
+        ? `liberar los ${stats.occupiedCount} perfil(es) asignados/vendidos de "${acc.email}"`
+        : `desasignar "${acc.email}"`;
+    if (!confirm(`¿Deseas ${occLabel} y devolver la cuenta completa a stock libre?\n\nNota: las ventas históricas ya registradas en Finanzas no se borran.`)) {
+      return;
     }
     const unassignTimestamp = new Date().toISOString();
     let targetStored: StoredStreamingAccount | null = null;
@@ -2275,6 +2473,10 @@ export default function OwnerDashboard() {
     const sellerScreens = getSellerAssignedScreens(acc, sellerObj);
     if (sellerScreens.length === 0) {
       handleQuickUnassign(acc);
+      return;
+    }
+    const screenText = sellerScreens.length === 1 ? `el Perfil #${sellerScreens[0].screenNumber}` : `los Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`;
+    if (!confirm(`¿Quitar ${screenText} de "${acc.email}" asignado(s) a ${sellerObj.name}?\n\nVolverán a quedar libres en Stock de Cuentas.`)) {
       return;
     }
 
@@ -2877,7 +3079,7 @@ export default function OwnerDashboard() {
                 >
                   <div className="flex items-center gap-3">
                     <Receipt className="w-4 h-4" />
-                    <span>Finanzas & Historial</span>
+                    <span>Finanzas (Mes a Mes)</span>
                   </div>
                   <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${(activeTab === "finanzas" || activeTab === "ventas")
                     ? "bg-black/15 text-black"
@@ -2941,9 +3143,9 @@ export default function OwnerDashboard() {
                     <Calendar className="w-4 h-4" />
                     <span>Calendario & Vencimientos</span>
                   </div>
-                  {expiringSoonAccounts.length > 0 && (
+                  {(expiringSoonAccounts.length + expiredAccounts.length) > 0 && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono font-bold">
-                      {expiringSoonAccounts.length}
+                      {expiringSoonAccounts.length + expiredAccounts.length}
                     </span>
                   )}
                 </button>
@@ -3095,13 +3297,12 @@ export default function OwnerDashboard() {
                 <Calendar className={`w-4 h-4 ${activeTab === "calendario" ? "text-emerald-400" : "text-zinc-400"}`} />
                 <span>Calendario & Vencimientos</span>
               </div>
-              {expiringSoonAccounts.length > 0 ? (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-medium">
-                  {expiringSoonAccounts.length}
-                </span>
-              ) : (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400 font-mono">
-                  {accounts.length}
+              {(expiringSoonAccounts.length + expiredAccounts.length) > 0 && (
+                <span
+                  title={`${expiringSoonAccounts.length} por vencer en 7 días y ${expiredAccounts.length} ya vencidas`}
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold border ${expiredAccounts.length > 0 ? "bg-rose-500/15 text-rose-300 border-rose-500/30" : "bg-amber-500/15 text-amber-300 border-amber-500/30"}`}
+                >
+                  {expiringSoonAccounts.length + expiredAccounts.length}
                 </span>
               )}
             </button>
@@ -3161,13 +3362,15 @@ export default function OwnerDashboard() {
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto">
             <select
+              aria-label="Periodo de métricas en Resumen"
+              title="Cambia el rango de tiempo de los KPIs en Resumen (Finanzas tiene su propio selector mensual)"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
               className="bg-[#0D0D10] border border-white/10 text-xs text-zinc-200 rounded-full px-3.5 py-2.5 focus:outline-none focus:border-white/40 w-full sm:w-auto"
             >
-              <option value="this_month">Este Mes</option>
-              <option value="last_month">Mes Anterior</option>
-              <option value="this_year">Año Completo</option>
+              <option value="this_month">KPI: Este Mes</option>
+              <option value="last_month">KPI: Mes Anterior</option>
+              <option value="this_year">KPI: Año Completo</option>
             </select>
 
             {/* BOTÓN REGISTRAR VENTA PRIMARIO (PILL BLANCA SHOPIFY) */}
@@ -3184,6 +3387,7 @@ export default function OwnerDashboard() {
             <button
               onClick={handleOpenCreateModal}
               className="shp-pill-secondary px-4 py-2.5 text-xs w-full sm:w-auto cursor-pointer"
+              title="Agregar una nueva cuenta al inventario de Stock"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Nueva Cuenta</span>
@@ -3206,17 +3410,58 @@ export default function OwnerDashboard() {
 
             {/* BOTÓN NUEVO VENDEDOR */}
             <button
-              onClick={() => setIsSellerModalOpen(true)}
+              onClick={handleOpenCreateSeller}
               className="col-span-2 sm:col-span-1 shp-pill-secondary px-4 py-2.5 text-xs w-full sm:w-auto cursor-pointer"
+              title="Crear una nueva cuenta de revendedor"
             >
               <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Vendedor</span>
+              <span className="truncate">Nuevo Revendedor</span>
             </button>
           </div>
         </div>
 
+        {/* TOASTS GLOBALES DE CONFIRMACIÓN Y COPIADO */}
+        {(saleSuccessMessage || expenseSuccessMessage || copiedFeedback) && (
+          <div className="mb-5 space-y-2">
+            {copiedFeedback && (
+              <div role="status" className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+                <span className="flex items-center gap-2 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{copiedFeedback}</span>
+                </span>
+                <button type="button" onClick={() => setCopiedFeedback(null)} aria-label="Cerrar notificación" className="text-emerald-300 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {saleSuccessMessage && (
+              <div role="status" className="p-3.5 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+                <span className="flex items-center gap-2 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{saleSuccessMessage}</span>
+                </span>
+                <button type="button" onClick={() => setSaleSuccessMessage(null)} aria-label="Cerrar notificación" className="text-emerald-300 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {expenseSuccessMessage && (
+              <div role="status" className="p-3.5 rounded-2xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+                <span className="flex items-center gap-2 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{expenseSuccessMessage}</span>
+                </span>
+                <button type="button" onClick={() => setExpenseSuccessMessage(null)} aria-label="Cerrar notificación" className="text-rose-300 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* HUD DE SECCIONES PILL (SWIPE HORIZONTAL EN MÓVIL, TABLET Y PC) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-full bg-[#0D0D10] border border-white/[0.09] mb-6 overflow-x-auto no-scrollbar shadow-lg">
+        <div className="relative mb-6">
+          <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-full bg-[#0D0D10] border border-white/[0.09] overflow-x-auto no-scrollbar shadow-lg pr-8 sm:pr-1.5">
           <button
             onClick={() => setActiveTab("resumen")}
             className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "resumen"
@@ -3289,13 +3534,23 @@ export default function OwnerDashboard() {
           >
             Todo
           </button>
+          </div>
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 rounded-r-full bg-gradient-to-l from-[#0D0D10] to-transparent sm:hidden" />
         </div>
 
         {/* FINANCIAL KPI CARDS (RESUMEN FINANCIERO DEL MES ACTIVO / FILTRO) */}
         {(activeTab === "resumen" || activeTab === "todo") && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-8 shp-animate-in">
             {/* Ingresos */}
-            <div className="shp-bento p-4 sm:p-5 relative overflow-hidden min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("finanzas");
+                setFinanceSubTab("ventas");
+              }}
+              className="shp-bento p-4 sm:p-5 relative overflow-hidden min-w-0 text-left hover:border-emerald-400/50 transition cursor-pointer"
+              title="Abrir Libro de Ventas en Finanzas"
+            >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Ingresos ({stats.periodLabel})</span>
                 <div className="w-8 h-8 rounded-full bg-emerald-400/10 text-emerald-400 flex items-center justify-center border border-emerald-400/20 shrink-0">
@@ -3304,12 +3559,20 @@ export default function OwnerDashboard() {
               </div>
               <div className="text-xl sm:text-2xl font-bold text-white mt-2.5 font-mono tracking-tight truncate">{formatCurrency(stats.totalRevenue)}</div>
               <div className="text-[11px] text-emerald-400 mt-1 font-medium truncate flex items-center gap-1">
-                <span>{stats.salesCount} ventas en el periodo</span>
+                <span>{stats.salesCount} ventas • Ver Libro →</span>
               </div>
-            </div>
+            </button>
 
             {/* Gastos */}
-            <div className="shp-bento p-4 sm:p-5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("finanzas");
+                setFinanceSubTab("gastos");
+              }}
+              className="shp-bento p-4 sm:p-5 min-w-0 text-left hover:border-rose-400/40 transition cursor-pointer"
+              title="Abrir Gastos Operativos en Finanzas"
+            >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Costos & Gastos</span>
                 <div className="w-8 h-8 rounded-full bg-white/[0.06] text-zinc-300 flex items-center justify-center border border-white/10 shrink-0">
@@ -3318,14 +3581,18 @@ export default function OwnerDashboard() {
               </div>
               <div className="text-xl sm:text-2xl font-bold text-white mt-2.5 font-mono tracking-tight truncate">{formatCurrency(stats.totalExpenses)}</div>
               <div className="text-[11px] text-zinc-400 mt-1 font-medium truncate">
-                {stats.expensesCount} gastos • {stats.activeAccounts} cuentas stock
+                {formatCurrency(stats.salesAccountCost)} costo ventas + {stats.expensesCount} gastos op. →
               </div>
-            </div>
+            </button>
 
             {/* Ganancia Neta */}
-            <div
-              onClick={() => setActiveTab("finanzas")}
-              className="shp-bento p-4 sm:p-5 border-emerald-400/35 hover:border-emerald-400/60 relative overflow-hidden min-w-0 cursor-pointer"
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("finanzas");
+                setFinanceSubTab("historial");
+              }}
+              className="shp-bento p-4 sm:p-5 border-emerald-400/35 hover:border-emerald-400/60 relative overflow-hidden min-w-0 cursor-pointer text-left transition"
               title="Clic para abrir Finanzas e Historial Mes a Mes"
             >
               <div className="flex items-center justify-between gap-1">
@@ -3341,12 +3608,21 @@ export default function OwnerDashboard() {
                 {formatCurrency(stats.netProfit)}
               </div>
               <div className="text-[11px] text-zinc-400 mt-1 font-medium truncate">
-                Margen: <span className="text-white font-semibold">{stats.marginPercentage}</span> • Ver Finanzas →
+                Margen: <span className="text-white font-semibold">{stats.marginPercentage}</span> • Historial →
               </div>
-            </div>
+            </button>
 
             {/* Vencimientos Próximos */}
-            <div className="shp-bento p-4 sm:p-5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("calendario");
+                setCalendarViewTab("cuentas");
+                setCalendarListMode(stats.expiredCount > 0 ? "expired" : "expiring");
+              }}
+              className="shp-bento p-4 sm:p-5 min-w-0 text-left hover:border-amber-400/50 transition cursor-pointer"
+              title="Abrir Calendario para renovar cuentas por vencer o vencidas"
+            >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider truncate">Vencen en 7 días</span>
                 <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20 shrink-0">
@@ -3355,9 +3631,13 @@ export default function OwnerDashboard() {
               </div>
               <div className="text-xl sm:text-2xl font-bold text-amber-400 mt-2.5 tracking-tight truncate">{stats.expiringSoon} cuentas</div>
               <div className="text-[11px] text-zinc-400 mt-1 truncate">
-                Requieren renovación
+                {stats.expiredCount > 0 ? (
+                  <span className="text-rose-300 font-semibold">{stats.expiredCount} ya vencida(s) • Revisar →</span>
+                ) : (
+                  <span>Ver en Calendario →</span>
+                )}
               </div>
-            </div>
+            </button>
           </div>
         )}
 
@@ -3380,11 +3660,13 @@ export default function OwnerDashboard() {
                       : "bg-blue-950/70 text-blue-300 border-blue-500/40"
                     }`}>
                     {selectedMonthSummary.label} •{" "}
-                    {selectedMonthSummary.isClosed
-                      ? "Cerrado (Histórico)"
-                      : selectedMonthSummary.isBrandNewCleanMonth
-                        ? "Mes Nuevo • $0.00"
-                        : "En Curso"}
+                    {selectedMonthSummary.hasSavedClosure
+                      ? "Cierre Guardado"
+                      : selectedMonthSummary.isClosed
+                        ? "Mes Pasado (Sin cierre guardado)"
+                        : selectedMonthSummary.isBrandNewCleanMonth
+                          ? "Mes Nuevo • $0.00"
+                          : "En Curso"}
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400">
@@ -3431,7 +3713,7 @@ export default function OwnerDashboard() {
                       className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-black rounded-xl flex items-center gap-1.5 shadow-lg shadow-rose-950/60 transition-transform active:scale-95"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>+ Registrar Gasto</span>
+                      <span>Registrar Gasto</span>
                     </button>
                   </>
                 )}
@@ -3463,7 +3745,7 @@ export default function OwnerDashboard() {
                     className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-black rounded-xl flex items-center gap-1.5 shadow-lg shadow-red-950/60 transition-transform active:scale-95"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>+ Registrar Venta</span>
+                    <span>Registrar Venta</span>
                   </button>
                 )}
               </div>
@@ -3495,9 +3777,9 @@ export default function OwnerDashboard() {
                           Actual
                         </span>
                       ) : (
-                        <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${isActive ? "bg-black/30 text-white" : "bg-zinc-800 text-zinc-400"
+                        <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${isActive ? "bg-black/30 text-white" : m.hasSavedClosure ? "bg-zinc-800 text-zinc-300" : "bg-amber-950/60 text-amber-300"
                           }`}>
-                          Cerrado
+                          {m.hasSavedClosure ? "Cerrado" : "Pasado"}
                         </span>
                       )}
                     </button>
@@ -3549,20 +3831,6 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {/* Mensajes de feedback */}
-            {saleSuccessMessage && (
-              <div className="mb-5 p-3.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 text-xs flex items-center gap-2 animate-in fade-in">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-semibold">{saleSuccessMessage}</span>
-              </div>
-            )}
-            {expenseSuccessMessage && (
-              <div className="mb-5 p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-300 text-xs flex items-center gap-2 animate-in fade-in">
-                <CheckCircle2 className="w-4 h-4 text-rose-400 shrink-0" />
-                <span className="font-semibold">{expenseSuccessMessage}</span>
-              </div>
-            )}
-
             {/* 4 CARDS: CONSOLIDADO FINANCIERO DEL MES SELECCIONADO */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 mb-6">
               {/* Ingresos Totales */}
@@ -3573,7 +3841,7 @@ export default function OwnerDashboard() {
                     <span className="truncate">Ingresos ({selectedMonthSummary.label.split(" ")[0]})</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/60 px-1.5 py-0.5 rounded shrink-0">
-                    {financeConsolidatedStats.totalSalesCount} vts
+                    {financeConsolidatedStats.totalSalesCount} ventas
                   </span>
                 </div>
                 <div className="text-base sm:text-xl font-black text-white mt-2 font-mono truncate">
@@ -3591,15 +3859,18 @@ export default function OwnerDashboard() {
                     <Package className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span className="truncate">Costo Cuentas</span>
                   </span>
-                  <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/60 px-1.5 py-0.5 rounded shrink-0">
-                    Base $0 def.
+                  <span
+                    title="Las cuentas nuevas inician con costo base $0 por defecto; puedes cambiarlo al crear/editar."
+                    className="text-[10px] font-mono font-semibold text-zinc-400 bg-black/60 px-1.5 py-0.5 rounded shrink-0 cursor-help"
+                  >
+                    $0 por def.
                   </span>
                 </div>
                 <div className="text-base sm:text-xl font-black text-amber-300 mt-2 font-mono truncate">
                   -{formatCurrency(financeConsolidatedStats.totalAccountCosts)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 truncate">
-                  {selectedMonthAccountHistory.accountsAdded.length} cuentas en el mes
+                  {selectedMonthAccountHistory.accountsAdded.length} cuentas ingresadas al mes
                 </div>
               </div>
 
@@ -3611,7 +3882,7 @@ export default function OwnerDashboard() {
                     <span className="truncate">Gastos Operativos</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-950/60 border border-rose-500/30 px-1.5 py-0.5 rounded shrink-0">
-                    {financeConsolidatedStats.totalExpensesCount} reg
+                    {financeConsolidatedStats.totalExpensesCount} gastos
                   </span>
                 </div>
                 <div className="text-base sm:text-xl font-black text-rose-400 mt-2 font-mono truncate">
@@ -3639,7 +3910,7 @@ export default function OwnerDashboard() {
                   {financeConsolidatedStats.realNetProfit > 0 ? "+" : ""}{formatCurrency(financeConsolidatedStats.realNetProfit)}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 font-medium truncate">
-                  {selectedMonthSummary.isClosed ? "Cierre del mes" : "Balance mensual actual"}
+                  {selectedMonthSummary.hasSavedClosure ? "Cierre guardado" : selectedMonthSummary.isClosed ? "Mes cerrado" : "Balance mensual actual"}
                 </div>
               </div>
             </div>
@@ -3751,10 +4022,18 @@ export default function OwnerDashboard() {
                                 {m.label}
                               </td>
                               <td className="py-3 px-4 whitespace-nowrap">
-                                {m.isClosed ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-600/60">
-                                    <Lock className="w-2.5 h-2.5" />
-                                    <span>Cerrado</span>
+                                {m.hasSavedClosure ? (
+                                  <span
+                                    title={m.closure?.closedAt ? `Snapshot guardado el ${new Date(m.closure.closedAt).toLocaleDateString()}` : "Cierre guardado"}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-600/60"
+                                  >
+                                    <Lock className="w-2.5 h-2.5 text-emerald-400" />
+                                    <span>Cierre Guardado</span>
+                                  </span>
+                                ) : m.isClosed ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/50 text-amber-300 border border-amber-500/30">
+                                    <Clock className="w-2.5 h-2.5" />
+                                    <span>Sin cierre guardado</span>
                                   </span>
                                 ) : m.isBrandNewCleanMonth ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-500/40">
@@ -3769,7 +4048,7 @@ export default function OwnerDashboard() {
                                 )}
                               </td>
                               <td className="py-3 px-4 text-center font-mono text-[11px] text-zinc-300 whitespace-nowrap">
-                                {m.accountsAddedCount} cuentas • {m.movementsCount} movs / {m.salesCount} vts
+                                {m.accountsAddedCount} cuentas nuevas • {m.movementsCount} mov. / {m.salesCount} ventas
                               </td>
                               <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                                 {formatCurrency(m.income)}
@@ -3812,9 +4091,39 @@ export default function OwnerDashboard() {
                         Registro detallado de cuentas y perfiles vendidos o asignados únicamente durante {selectedMonthSummary.label}.
                       </p>
                     </div>
-                    <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-[#2e2e2e] text-zinc-300">
-                      {selectedMonthAccountHistory.movements.length} movimientos
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {selectedMonthAccountHistory.movements.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rows = selectedMonthAccountHistory.movements.map((mov) => ({
+                              Fecha: new Date(mov.date).toLocaleDateString(),
+                              Origen: mov.source === "sale" ? "Venta en Libro" : "Asignación Stock",
+                              Plataforma: mov.platform,
+                              Correo: mov.email,
+                              Modalidad: mov.modeLabel,
+                              Contraparte: mov.counterparty,
+                              Cobrado: mov.salePrice,
+                              Costo: mov.costPrice,
+                              Ganancia: mov.profit,
+                              Notas: mov.notes || ""
+                            }));
+                            const ws = XLSX.utils.json_to_sheet(rows);
+                            const wb = XLSX.utils.book_new();
+                            XLSX.utils.book_append_sheet(wb, ws, "Historial Mes");
+                            XLSX.writeFile(wb, `Historial_${selectedMonthSummary.monthKey}_HogarPro.xlsx`);
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/10 flex items-center gap-1 transition"
+                          title="Exportar historial del mes a Excel"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Excel Mes</span>
+                        </button>
+                      )}
+                      <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-[#2e2e2e] text-zinc-300">
+                        {selectedMonthAccountHistory.movements.length} movimientos
+                      </span>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -3844,39 +4153,52 @@ export default function OwnerDashboard() {
                             </td>
                           </tr>
                         ) : (
-                          selectedMonthAccountHistory.movements.map((mov) => (
-                            <tr key={mov.id} className="hover:bg-zinc-800/40 transition-colors">
-                              <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-zinc-400">
-                                {new Date(mov.date).toLocaleDateString()}
-                              </td>
-                              <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
-                                {mov.platform}
-                              </td>
-                              <td className="py-3 px-4 font-mono text-[11px] text-zinc-200">
-                                {mov.email}
-                              </td>
-                              <td className="py-3 px-4 whitespace-nowrap">
-                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${mov.modeLabel.includes("Perfil")
-                                  ? "bg-indigo-950/70 text-indigo-300 border-indigo-500/40"
-                                  : "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
-                                  }`}>
-                                  {mov.modeLabel}
-                                </span>
-                              </td>
-                              <td className="py-3 px-4 text-zinc-200 font-medium">
-                                {mov.counterparty}
-                              </td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-white whitespace-nowrap">
-                                {formatCurrency(mov.salePrice)}
-                              </td>
-                              <td className="py-3 px-4 text-right font-mono text-zinc-400 whitespace-nowrap">
-                                {formatCurrency(mov.costPrice)}
-                              </td>
-                              <td className="py-3 px-4 text-right font-mono font-black text-emerald-400 whitespace-nowrap">
-                                +{formatCurrency(mov.profit)}
-                              </td>
-                            </tr>
-                          ))
+                          selectedMonthAccountHistory.movements.map((mov) => {
+                            const linkedAcc = mov.accountId ? accounts.find((a) => a.id === mov.accountId) : undefined;
+                            return (
+                              <tr
+                                key={mov.id}
+                                onClick={() => linkedAcc && handleOpenEditModal(linkedAcc)}
+                                title={linkedAcc ? "Clic para editar o ver detalles de esta cuenta" : undefined}
+                                className={`transition-colors ${linkedAcc ? "cursor-pointer hover:bg-zinc-800/60" : "hover:bg-zinc-800/40"}`}
+                              >
+                                <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+                                  {new Date(mov.date).toLocaleDateString()}
+                                </td>
+                                <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
+                                  {mov.platform}
+                                </td>
+                                <td className="py-3 px-4 font-mono text-[11px] text-zinc-200">
+                                  <span>{mov.email}</span>
+                                  {mov.source === "assignment" && (
+                                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 font-sans">
+                                      Solo Stock (sin cobro en Libro)
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 whitespace-nowrap">
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${mov.modeLabel.includes("Perfil")
+                                    ? "bg-indigo-950/70 text-indigo-300 border-indigo-500/40"
+                                    : "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
+                                    }`}>
+                                    {mov.modeLabel}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-zinc-200 font-medium">
+                                  {mov.counterparty}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-bold text-white whitespace-nowrap">
+                                  {mov.source === "assignment" ? <span className="text-zinc-500">—</span> : formatCurrency(mov.salePrice)}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono text-zinc-400 whitespace-nowrap">
+                                  {formatCurrency(mov.costPrice)}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-black text-emerald-400 whitespace-nowrap">
+                                  {mov.source === "assignment" ? <span className="text-zinc-500 font-normal">En stock</span> : `+${formatCurrency(mov.profit)}`}
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -3924,7 +4246,12 @@ export default function OwnerDashboard() {
                           selectedMonthAccountHistory.accountsAdded.map((acc) => {
                             const accStats = getAccountScreenStats(acc);
                             return (
-                              <tr key={acc.id} className="hover:bg-zinc-800/40 transition-colors">
+                              <tr
+                                key={acc.id}
+                                onClick={() => handleOpenEditModal(acc)}
+                                title="Clic para editar o revisar esta cuenta"
+                                className="hover:bg-zinc-800/60 transition-colors cursor-pointer"
+                              >
                                 <td className="py-2.5 px-4 whitespace-nowrap font-mono text-[11px] text-zinc-400">
                                   {acc.purchaseDate || (acc.importedAt ? acc.importedAt.split("T")[0] : selectedMonthSummary.monthKey)}
                                 </td>
@@ -4022,7 +4349,7 @@ export default function OwnerDashboard() {
                         <Banknote className="w-3 h-3" />
                         <span>Caja Efectivo</span>
                       </span>
-                      <span className="text-[11px] text-zinc-400 font-mono font-bold">{salesStats.physicalCount}</span>
+                      <span className="text-[11px] text-zinc-400 font-mono font-bold">{salesStats.physicalCount} pagos</span>
                     </div>
                     <div className="text-lg sm:text-xl font-black text-amber-300 mt-1.5 font-mono">
                       {formatCurrency(salesStats.cashRevenue)}
@@ -4074,17 +4401,42 @@ export default function OwnerDashboard() {
                       <option value="transferencia">Transferencia / Banco</option>
                       <option value="binance">Binance / USDT</option>
                     </select>
+                    {(saleFilterType !== "all" || saleFilterPayment !== "all" || saleSearchQuery.trim() !== "") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSaleFilterType("all");
+                          setSaleFilterPayment("all");
+                          setSaleSearchQuery("");
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Limpiar filtros</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="relative w-full sm:w-64">
                     <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
                     <input
                       type="text"
-                      placeholder="Buscar cliente, cuenta..."
+                      aria-label="Buscar ventas"
+                      placeholder="Buscar cliente, cuenta o nota..."
                       value={saleSearchQuery}
                       onChange={(e) => setSaleSearchQuery(e.target.value)}
-                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#E50914]"
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-8 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#E50914]"
                     />
+                    {saleSearchQuery && (
+                      <button
+                        type="button"
+                        aria-label="Limpiar búsqueda de ventas"
+                        onClick={() => setSaleSearchQuery("")}
+                        className="absolute right-2.5 top-2 text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -4151,6 +4503,11 @@ export default function OwnerDashboard() {
                               ) : (
                                 <div className="text-[10px] text-zinc-500 italic">Venta directa</div>
                               )}
+                              {sale.notes && (
+                                <div className="text-[10px] text-zinc-400 truncate max-w-[200px] mt-0.5" title={sale.notes}>
+                                  {sale.notes}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-3.5 text-center whitespace-nowrap">
                               <span className="inline-block px-2 py-0.5 rounded text-[10px] font-medium bg-[#222222] border border-[#333333] text-zinc-300 uppercase">
@@ -4166,10 +4523,21 @@ export default function OwnerDashboard() {
                             <td className="py-3 px-3.5 text-right font-mono font-black text-emerald-400">
                               +${Number(sale.profit).toFixed(2)}
                             </td>
-                            <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                            <td className="py-3 px-3.5 text-right whitespace-nowrap space-x-1">
                               <button
+                                type="button"
+                                onClick={() => handleOpenEditSale(sale)}
+                                aria-label={`Editar venta de ${sale.customerName}`}
+                                className="p-1.5 text-zinc-400 hover:text-white transition rounded hover:bg-white/10"
+                                title="Editar venta"
+                              >
+                                <Edit className="w-3.5 h-3.5 inline" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleDeleteSale(sale.id)}
-                                className="p-1 text-zinc-500 hover:text-[#E50914] transition rounded"
+                                aria-label={`Eliminar venta de ${sale.customerName}`}
+                                className="p-1.5 text-zinc-500 hover:text-[#E50914] transition rounded hover:bg-red-950/30"
                                 title="Eliminar registro"
                               >
                                 <Trash2 className="w-3.5 h-3.5 inline" />
@@ -4260,8 +4628,13 @@ export default function OwnerDashboard() {
                     <div className="text-xl sm:text-2xl font-black text-rose-400 mt-1.5 font-mono">
                       -{formatCurrency(selectedMonthExpenses.reduce((s, e) => s + e.amount, 0))}
                     </div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5 font-medium">
-                      Gastos de {selectedMonthSummary.label}
+                    <div className="text-[11px] text-zinc-400 mt-0.5 font-medium truncate">
+                      Comisiones/Op/Otros:{" "}
+                      {formatCurrency(
+                        selectedMonthExpenses
+                          .filter((e) => e.category === "comision" || e.category === "operativo" || e.category === "otro")
+                          .reduce((s, e) => s + e.amount, 0)
+                      )}
                     </div>
                   </div>
                 </div>
@@ -4296,17 +4669,43 @@ export default function OwnerDashboard() {
                       <option value="binance">Binance / USDT</option>
                       <option value="otro">Otro</option>
                     </select>
+
+                    {(expenseFilterCategory !== "all" || expenseFilterPayment !== "all" || expenseSearchQuery.trim() !== "") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpenseFilterCategory("all");
+                          setExpenseFilterPayment("all");
+                          setExpenseSearchQuery("");
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Limpiar</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="relative w-full sm:w-64">
                     <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
                     <input
                       type="text"
+                      aria-label="Buscar gastos"
                       placeholder="Buscar por concepto o proveedor..."
                       value={expenseSearchQuery}
                       onChange={(e) => setExpenseSearchQuery(e.target.value)}
-                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-8 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
                     />
+                    {expenseSearchQuery && (
+                      <button
+                        type="button"
+                        aria-label="Limpiar búsqueda de gastos"
+                        onClick={() => setExpenseSearchQuery("")}
+                        className="absolute right-2.5 top-2 text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -4521,20 +4920,27 @@ export default function OwnerDashboard() {
                   {/* Lienzo de Barras */}
                   <div className="h-64 sm:h-72 w-full pt-6 pb-2 px-2 flex items-end justify-between gap-1.5 sm:gap-3 border-b border-[#2e2e2e]">
                     {chartData.items.map((item, idx) => {
-                      const incomeHeight = chartData.maxVal > 0 ? Math.max(4, Math.round((item.income / chartData.maxVal) * 100)) : 4;
-                      const expenseHeight = chartData.maxVal > 0 ? Math.max(4, Math.round((item.totalExpense / chartData.maxVal) * 100)) : 4;
-                      const isHovered = chartHoveredIndex === idx;
+                      const incomeHeight = chartData.maxVal > 0 && item.income > 0 ? Math.max(4, Math.round((item.income / chartData.maxVal) * 100)) : 0;
+                      const expenseHeight = chartData.maxVal > 0 && item.totalExpense > 0 ? Math.max(4, Math.round((item.totalExpense / chartData.maxVal) * 100)) : 0;
+                      const isHovered = chartHoveredIndex === idx || activeChartBarIndex === idx;
+                      const tooltipPosClass =
+                        idx === 0
+                          ? "left-0"
+                          : idx >= chartData.items.length - 1
+                            ? "right-0"
+                            : "left-1/2 -translate-x-1/2";
 
                       return (
                         <div
                           key={idx}
                           onMouseEnter={() => setChartHoveredIndex(idx)}
                           onMouseLeave={() => setChartHoveredIndex(null)}
+                          onClick={() => setActiveChartBarIndex((prev) => (prev === idx ? null : idx))}
                           className="flex-1 flex flex-col items-center h-full justify-end group relative cursor-pointer"
                         >
-                          {/* Tooltip flotante al pasar el cursor */}
+                          {/* Tooltip flotante al pasar el cursor o tocar en móvil */}
                           {isHovered && (
-                            <div className="absolute bottom-[105%] z-30 mb-2 w-48 p-2.5 rounded-xl bg-[#1f1f1f] border border-[#3a3a3a] shadow-2xl text-[11px] pointer-events-none animate-in fade-in zoom-in-95">
+                            <div className={`absolute bottom-[105%] ${tooltipPosClass} z-30 mb-2 w-48 p-2.5 rounded-xl bg-[#1f1f1f] border border-[#3a3a3a] shadow-2xl text-[11px] pointer-events-none animate-in fade-in zoom-in-95`}>
                               <div className="font-bold text-white border-b border-[#2e2e2e] pb-1 mb-1.5">
                                 {item.fullName}
                               </div>
@@ -4569,19 +4975,19 @@ export default function OwnerDashboard() {
                           <div className="w-full flex items-end justify-center gap-1 h-full pb-1">
                             {/* Barra Ingreso */}
                             <div
-                              style={{ height: `${item.income > 0 ? incomeHeight : 4}%` }}
+                              style={{ height: item.income > 0 ? `${incomeHeight}%` : "2px" }}
                               className={`w-1/2 max-w-[20px] rounded-t transition-all duration-300 ${item.income > 0
                                 ? "bg-gradient-to-t from-emerald-700 to-emerald-400 group-hover:to-emerald-300 shadow-sm shadow-emerald-950/40"
-                                : "bg-zinc-800"
+                                : "bg-zinc-800/80"
                                 }`}
                             />
 
                             {/* Barra Gasto */}
                             <div
-                              style={{ height: `${item.totalExpense > 0 ? expenseHeight : 4}%` }}
+                              style={{ height: item.totalExpense > 0 ? `${expenseHeight}%` : "2px" }}
                               className={`w-1/2 max-w-[20px] rounded-t transition-all duration-300 ${item.totalExpense > 0
                                 ? "bg-gradient-to-t from-rose-700 to-rose-400 group-hover:to-rose-300 shadow-sm shadow-rose-950/40"
-                                : "bg-zinc-800"
+                                : "bg-zinc-800/80"
                                 }`}
                             />
                           </div>
@@ -4596,9 +5002,9 @@ export default function OwnerDashboard() {
                     })}
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-zinc-500 mt-2 px-1 font-mono">
+                  <div className="flex items-center justify-between text-[10px] text-zinc-400 mt-2 px-1 font-mono">
                     <span>Mín: $0</span>
-                    <span>Pasa el cursor por las barras para ver el desglose detallado de cada mes o semana</span>
+                    <span className="text-center">Toca o pasa el cursor sobre las barras para ver el desglose</span>
                     <span>Máx: {formatCurrency(chartData.maxVal)}</span>
                   </div>
                 </div>
@@ -4627,7 +5033,7 @@ export default function OwnerDashboard() {
                               {row.fullName}
                             </td>
                             <td className="py-3 px-3.5 text-center font-mono text-zinc-400 whitespace-nowrap text-[11px]">
-                              {row.salesCount} vts / {row.expensesCount} exp
+                              {row.salesCount} ventas / {row.expensesCount} gastos
                             </td>
                             <td className="py-3 px-3.5 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                               +{formatCurrency(row.income)}
@@ -4786,7 +5192,7 @@ export default function OwnerDashboard() {
                 <p className="text-xs text-zinc-400">Control de correos, credenciales, cupos de pantalla y vendedor o comprador asignado</p>
               </div>
 
-              {/* Acciones Rápidas: Subir Lista, Descargar Formato, Nueva Cuenta */}
+              {/* Acciones Rápidas: Importar Excel, Exportar Stock, Plantilla, Nueva Cuenta */}
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
@@ -4797,19 +5203,30 @@ export default function OwnerDashboard() {
                     setIsExcelModalOpen(true);
                   }}
                   className="px-3.5 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md shadow-red-950/60 transition active:scale-95"
+                  title="Importar cuentas masivamente desde Excel o CSV"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Subir Lista</span>
+                  <span>Importar Excel</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportAccountsExcel}
+                  className="px-3.5 py-2 bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200 border border-white/10 text-xs font-bold rounded-xl flex items-center gap-1.5 transition active:scale-95"
+                  title="Exportar a Excel todas las cuentas visibles en el filtro actual"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Exportar Stock</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleDownloadTemplate}
                   className="px-3.5 py-2 bg-[#222222] hover:bg-zinc-700 text-zinc-200 border border-[#333333] text-xs font-bold rounded-xl flex items-center gap-1.5 transition active:scale-95 shadow-sm"
-                  title="Descargar archivo Excel de ejemplo con el formato requerido"
+                  title="Descargar archivo Excel vacío con las columnas oficiales para importar"
                 >
                   <Download className="w-3.5 h-3.5 text-[#E50914]" />
-                  <span>Descargar Formato</span>
+                  <span>Plantilla</span>
                 </button>
 
                 <button
@@ -4823,56 +5240,199 @@ export default function OwnerDashboard() {
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-              <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Filtros y Búsqueda:</span>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 sm:w-64">
-                  <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" />
                   <input
                     type="text"
-                    placeholder="Buscar por correo, vendedor..."
+                    aria-label="Buscar cuentas en inventario"
+                    placeholder="Buscar correo, cliente, revendedor o nota..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#E50914]"
+                    className="w-full bg-[#141414] border border-[#2a2a2a] rounded-xl pl-9 pr-8 py-1.5 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-[#E50914]"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Limpiar búsqueda de inventario"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute right-2.5 top-2 text-zinc-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
+
+                {/* Filtro por Plataforma */}
+                <select
+                  aria-label="Filtrar inventario por plataforma"
+                  value={platformFilter}
+                  onChange={(e) => setPlatformFilter(e.target.value)}
+                  className="bg-[#141414] border border-[#2a2a2a] text-xs text-zinc-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-[#E50914]"
+                >
+                  <option value="all">Todas las Plataformas</option>
+                  {catalogPlatforms.map((p) => (
+                    <option key={p.id || p.name} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
 
                 {/* Filtro por Estado */}
                 <select
+                  aria-label="Filtrar inventario por estado"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-[#141414] border border-[#2a2a2a] text-xs text-zinc-300 rounded-xl px-3 py-1.5 focus:outline-none focus:border-[#E50914]"
+                  className="bg-[#141414] border border-[#2a2a2a] text-xs text-zinc-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-[#E50914]"
                 >
                   <option value="all">Todos los Estados</option>
-                  <option value="assigned">Cuentas Vendidas (Revendedor)</option>
-                  <option value="partial">Parciales (Perfiles Libres)</option>
-                  <option value="available">En Stock (Libres)</option>
-                  <option value="expiring">Por Vencer / Vencidas</option>
-                  <option value="verified">🟢 Verde: Funciona (Verificada)</option>
-                  <option value="payment_failed">🟡 Amarillo: Caída por pago / Revisar</option>
-                  <option value="failed">🔴 Rojo: Caída o falla</option>
+                  <option value="available">En Stock (Con cupos libres)</option>
+                  <option value="partial">Parciales (Perfiles libres)</option>
+                  <option value="assigned">Ocupadas / Asignadas</option>
+                  <option value="expiring">Por Vencer (≤ 7d) / Vencidas</option>
+                  <option value="expired">Solo Ya Vencidas</option>
+                  <option value="verified">🟢 Funciona (Verificada)</option>
+                  <option value="payment_failed">🟡 Caída por pago / Revisar</option>
+                  <option value="failed">🔴 Caída o falla</option>
                 </select>
+
+                {/* Ordenamiento */}
+                <select
+                  aria-label="Ordenar cuentas del inventario"
+                  value={accountSortBy}
+                  onChange={(e) => setAccountSortBy(e.target.value as any)}
+                  className="bg-[#141414] border border-[#2a2a2a] text-xs text-zinc-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-[#E50914]"
+                >
+                  <option value="expiration">Orden: Próximas a vencer</option>
+                  <option value="free_slots">Orden: Más perfiles libres</option>
+                  <option value="recent">Orden: Más recientes</option>
+                  <option value="email">Orden: Correo A–Z</option>
+                </select>
+
+                {(searchQuery !== "" || platformFilter !== "all" || statusFilter !== "all" || accountSortBy !== "expiration") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setPlatformFilter("all");
+                      setStatusFilter("all");
+                      setAccountSortBy("expiration");
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Limpiar</span>
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* Leyenda rápida de botones e indicadores */}
+            <div className="mb-3 px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  <strong className="text-zinc-200">Verificada:</strong> Clic en el badge para alternar Funciona → Pago → Falla
+                </span>
+                <span>
+                  <strong className="text-zinc-200">Perfiles:</strong>{" "}
+                  <span className="text-emerald-300 font-mono">Verde = libre</span> ·{" "}
+                  <span className="text-zinc-400 font-mono">Gris = vendido/asignado</span>
+                </span>
+              </div>
+              <span className="text-zinc-400">
+                <strong className="text-white">Asignar Cuenta</strong> = cuenta entera ·{" "}
+                <strong className="text-indigo-300">Asignar Perfil</strong> = uno o varios cupos
+              </span>
+            </div>
+
+            {/* Barra de acciones masivas al seleccionar checkboxes */}
+            {selectedAccountIds.length > 0 && (
+              <div className="mb-3 p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="font-bold text-emerald-200 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>{selectedAccountIds.length} cuenta{selectedAccountIds.length === 1 ? "" : "s"} seleccionada{selectedAccountIds.length === 1 ? "" : "s"}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleBulkUpdateVerification("verified")}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-500/30 font-semibold transition"
+                  >
+                    🟢 Marcar Funciona
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkUpdateVerification("payment_failed")}
+                    className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-500/30 font-semibold transition"
+                  >
+                    🟡 Pago / Revisar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkUpdateVerification("failed")}
+                    className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-500/30 font-semibold transition"
+                  >
+                    🔴 Falla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkRenewOneMonth}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 font-semibold transition"
+                  >
+                    Renovar +1 Mes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkDeleteAccounts}
+                    className="px-2.5 py-1 rounded-lg bg-red-950/70 hover:bg-red-900 text-red-200 border border-red-500/40 font-semibold transition"
+                  >
+                    Eliminar ({selectedAccountIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAccountIds([])}
+                    className="px-2 py-1 rounded-lg text-zinc-400 hover:text-white transition"
+                  >
+                    Deseleccionar
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="overflow-x-auto rounded-xl border border-[#2a2a2a] bg-[#141414]">
               <table className="w-full text-left text-xs text-zinc-300">
                 <thead className="bg-[#1c1c1c] text-zinc-400 uppercase font-bold text-[11px] tracking-wider border-b border-[#2a2a2a]">
                   <tr>
-                    <th className="py-3 px-4">Plataforma & País</th>
-                    <th className="py-3 px-4">Correo & Contraseña</th>
-                    <th className="py-3 px-4 text-center whitespace-nowrap min-w-[130px]">Verificada</th>
-                    <th className="py-3 px-4">Vendido a / Revendedor</th>
-                    <th className="py-3 px-4 text-center">Perfiles / Cupos</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Vencimiento</th>
-                    <th className="py-3 px-4 text-center whitespace-nowrap min-w-[110px]">Estado</th>
-                    <th className="py-3 px-4 text-right">Acciones</th>
+                    <th className="py-3 px-3 w-8 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Seleccionar todas las cuentas visibles"
+                        checked={filteredAccounts.length > 0 && filteredAccounts.every((a) => selectedAccountIds.includes(a.id))}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedAccountIds(filteredAccounts.map((a) => a.id));
+                          } else {
+                            setSelectedAccountIds([]);
+                          }
+                        }}
+                        className="rounded border-zinc-600 bg-zinc-900 accent-[#E50914] cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3.5">Plataforma &amp; País</th>
+                    <th className="py-3 px-3.5">Correo &amp; Contraseña</th>
+                    <th className="py-3 px-3.5 text-center whitespace-nowrap min-w-[130px]">Verificada</th>
+                    <th className="py-3 px-3.5">Vendido a / Revendedor</th>
+                    <th className="py-3 px-3.5 text-center">Perfiles / Cupos</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Vencimiento</th>
+                    <th className="py-3 px-3.5 text-center whitespace-nowrap min-w-[120px]">Estado</th>
+                    <th className="py-3 px-3.5 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#222222]">
                   {filteredAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center py-8">
+                      <td colSpan={9} className="text-center py-8">
                         {accounts.length === 0 ? (
                           <div className="text-zinc-500 text-xs">
                             Aún no hay cuentas registradas en el inventario. Agrega una nueva o importa desde Excel.
@@ -4888,6 +5448,7 @@ export default function OwnerDashboard() {
                                 setSearchQuery("");
                                 setPlatformFilter("all");
                                 setStatusFilter("all");
+                                setAccountSortBy("expiration");
                               }}
                               className="px-3.5 py-1.5 rounded-xl bg-[#E50914] hover:bg-[#b80710] text-white text-xs font-bold transition shadow-md shadow-red-950/40"
                             >
@@ -4900,9 +5461,19 @@ export default function OwnerDashboard() {
                   ) : (
                     filteredAccounts.map((acc) => {
                       const screenStats = getAccountScreenStats(acc);
+                      const isRowSelected = selectedAccountIds.includes(acc.id);
                       return (
-                        <tr key={acc.id} className="hover:bg-zinc-800/40 transition-colors">
-                          <td className="py-3.5 px-4">
+                        <tr key={acc.id} className={`transition-colors ${isRowSelected ? "bg-[#E50914]/[0.07]" : "hover:bg-zinc-800/40"}`}>
+                          <td className="py-3.5 px-3 text-center align-top">
+                            <input
+                              type="checkbox"
+                              aria-label={`Seleccionar ${acc.email}`}
+                              checked={isRowSelected}
+                              onChange={() => handleToggleSelectAccount(acc.id)}
+                              className="rounded border-zinc-600 bg-zinc-900 accent-[#E50914] cursor-pointer mt-1"
+                            />
+                          </td>
+                          <td className="py-3.5 px-3.5">
                             <div className="flex flex-col gap-1 items-start">
                               <span className="inline-block px-2.5 py-1 rounded text-[11px] font-black uppercase tracking-wider bg-[#222222] border border-[#333333] text-white">
                                 {acc.platform}
@@ -4913,18 +5484,59 @@ export default function OwnerDashboard() {
                               </span>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="font-mono font-medium text-white">{acc.email}</div>
+                          <td className="py-3.5 px-3.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-medium text-white break-all">{acc.email}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(acc.email, "Correo")}
+                                aria-label={`Copiar correo ${acc.email}`}
+                                title="Copiar correo"
+                                className="p-1 text-zinc-400 hover:text-white rounded hover:bg-white/10 shrink-0 transition"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            </div>
                             {acc.password && (
                               <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono mt-0.5">
                                 <span>{showPassword[acc.id] ? acc.password : "••••••••••••"}</span>
                                 <button
+                                  type="button"
                                   onClick={() => togglePasswordVisibility(acc.id)}
-                                  className="text-zinc-500 hover:text-white"
-                                  title="Mostrar/Ocultar Contraseña"
+                                  aria-label={showPassword[acc.id] ? `Ocultar contraseña de ${acc.email}` : `Mostrar contraseña de ${acc.email}`}
+                                  className="text-zinc-400 hover:text-white p-0.5"
+                                  title={showPassword[acc.id] ? "Ocultar Contraseña" : "Mostrar Contraseña"}
                                 >
                                   {showPassword[acc.id] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(acc.password || "", "Contraseña")}
+                                  aria-label={`Copiar contraseña de ${acc.email}`}
+                                  title="Copiar contraseña"
+                                  className="text-zinc-400 hover:text-white p-0.5"
+                                >
+                                  <Copy className="w-2.5 h-2.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopyText(
+                                      `📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n📅 Vence: ${formatDate(acc.expirationDate)}`,
+                                      "Ficha de acceso"
+                                    )
+                                  }
+                                  aria-label={`Copiar ficha completa de ${acc.email}`}
+                                  title="Copiar ficha completa (Plataforma + Correo + Clave + Vencimiento) para enviar por WhatsApp"
+                                  className="text-emerald-400 hover:text-emerald-300 font-sans text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/25 ml-1"
+                                >
+                                  Copiar ficha
+                                </button>
+                              </div>
+                            )}
+                            {acc.notes && (
+                              <div className="text-[10px] text-zinc-400 mt-1 truncate max-w-[260px]" title={acc.notes}>
+                                📝 {acc.notes}
                               </div>
                             )}
                           </td>
@@ -5071,65 +5683,74 @@ export default function OwnerDashboard() {
                               <span>{formatDate(acc.expirationDate)}</span>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-center whitespace-nowrap min-w-[110px]">
-                            {acc.status === "expiring" ? (
-                              <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-950/70 text-amber-300 border border-amber-500/40 shadow-sm animate-pulse">
-                                <Clock className="w-3 h-3 text-amber-400" />
-                                <span>Por Vencer</span>
-                              </span>
-                            ) : acc.status === "expired" ? (
-                              <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-950/70 text-red-400 border border-red-500/40 shadow-sm">
-                                <AlertCircle className="w-3 h-3 text-red-400" />
-                                <span>Vencida</span>
-                              </span>
-                            ) : screenStats.isPartial ? (
-                              <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 shadow-sm">
-                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-                                <span>Parcial ({screenStats.availableCount} disp.)</span>
-                              </span>
-                            ) : acc.status === "assigned" || screenStats.isFull ? (
-                              <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-950/70 text-emerald-400 border border-emerald-500/30 shadow-sm">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                                <span>Vendida</span>
-                              </span>
-                            ) : (
-                              <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-950/70 text-blue-400 border border-blue-500/30 shadow-sm">
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                                <span>En Stock</span>
-                              </span>
-                            )}
+                          <td className="py-3.5 px-3.5 text-center whitespace-nowrap min-w-[120px]">
+                            <div className="inline-flex flex-col items-center gap-1">
+                              {screenStats.isPartial ? (
+                                <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 shadow-sm">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                                  <span>Parcial ({screenStats.availableCount} disp.)</span>
+                                </span>
+                              ) : acc.status === "assigned" || screenStats.isFull ? (
+                                <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-950/70 text-emerald-400 border border-emerald-500/30 shadow-sm">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                                  <span>Vendida</span>
+                                </span>
+                              ) : (
+                                <span className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-950/70 text-blue-400 border border-blue-500/30 shadow-sm">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                                  <span>En Stock</span>
+                                </span>
+                              )}
+
+                              {acc.status === "expiring" && (
+                                <span className="whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/70 text-amber-300 border border-amber-500/40">
+                                  <Clock className="w-2.5 h-2.5 text-amber-400" />
+                                  <span>Por Vencer</span>
+                                </span>
+                              )}
+                              {acc.status === "expired" && (
+                                <span className="whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950/70 text-red-400 border border-red-500/40">
+                                  <AlertCircle className="w-2.5 h-2.5 text-red-400" />
+                                  <span>Vencida</span>
+                                </span>
+                              )}
+                            </div>
                           </td>
-                          <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                          <td className="py-3.5 px-3.5 text-right space-x-1.5 whitespace-nowrap">
                             <button
+                              type="button"
                               onClick={() => handleOpenCreateSale(acc)}
                               className="px-2.5 py-1 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg transition inline-flex items-center gap-1 shadow-md shadow-emerald-950/40"
-                              title="Registrar venta de esta cuenta al detal o mayor"
+                              title="Registrar venta de esta cuenta al detal o mayor en Finanzas"
                             >
                               <DollarSign className="w-3 h-3" />
                               <span>Vender</span>
                             </button>
                             {(screenStats.occupiedCount > 0 || acc.sellerId) ? (
                               <button
+                                type="button"
                                 onClick={() => handleQuickUnassign(acc)}
                                 className="px-2 py-1 text-xs text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/30 rounded-lg transition"
-                                title="Quitar vendedor(es) y dejar perfiles libres en stock"
+                                title="Liberar vendedor(es) y devolver cuenta completa a stock"
                               >
                                 Quitar
                               </button>
                             ) : null}
                             <button
+                              type="button"
                               onClick={() => handleOpenAssignModal(acc, undefined, false, "full")}
                               className="px-2.5 py-1 text-xs text-zinc-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg transition inline-flex items-center gap-1"
                               title={(screenStats.isFullSellerAccount || acc.sellerId) ? "Reasignar la Cuenta completa a un revendedor" : "Asignar la Cuenta completa a un revendedor"}
                             >
                               <Tv className="w-3 h-3 text-[#E50914]" />
-                              <span>Cuenta</span>
+                              <span>Asignar Cuenta</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleOpenAssignModal(acc, undefined, false, "screen")}
                               className={`px-2.5 py-1 text-xs rounded-lg transition inline-flex items-center gap-1 border ${screenStats.availableCount > 0
                                 ? "text-indigo-200 hover:text-white bg-indigo-950/60 hover:bg-indigo-900/70 border-indigo-500/40"
-                                : "text-zinc-500 bg-zinc-800/50 border-zinc-700/50 hover:text-zinc-300"
+                                : "text-zinc-400 bg-zinc-800/50 border-zinc-700/50 hover:text-zinc-200"
                                 }`}
                               title={
                                 screenStats.availableCount > 0
@@ -5138,26 +5759,32 @@ export default function OwnerDashboard() {
                               }
                             >
                               <Monitor className="w-3 h-3" />
-                              <span>Perfil ({screenStats.availableCount}/{screenStats.total})</span>
+                              <span>Asignar Perfil ({screenStats.availableCount}/{screenStats.total})</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => {
                                 window.open(`/soporte-codigos?email=${encodeURIComponent(acc.email.trim())}`, "_blank");
                               }}
+                              aria-label={`Extraer códigos de ${acc.email}`}
                               className="px-2 py-1 text-xs text-[#ff6666] hover:text-white bg-[#E50914]/20 hover:bg-[#E50914]/40 border border-[#E50914]/30 rounded-lg transition"
                               title="Extraer códigos de esta cuenta en Soporte Códigos"
                             >
                               <KeyRound className="w-3.5 h-3.5 inline" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleOpenEditModal(acc)}
+                              aria-label={`Editar cuenta ${acc.email}`}
                               className="px-2 py-1 text-xs text-zinc-400 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg transition"
                               title="Editar Cuenta"
                             >
                               <Edit className="w-3.5 h-3.5 inline" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteAccount(acc.id)}
+                              aria-label={`Eliminar cuenta ${acc.email}`}
                               className="px-2 py-1 text-xs text-red-400 hover:text-white bg-red-950/30 hover:bg-red-900/50 border border-red-500/30 rounded-lg transition"
                               title="Eliminar Cuenta"
                             >
@@ -5198,22 +5825,39 @@ export default function OwnerDashboard() {
                 className="px-4 py-2.5 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-black rounded-xl flex items-center gap-2 shadow-lg shadow-red-950/60 transition-transform active:scale-95 w-fit"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>+ Registrar Vendedor</span>
+                <span>Registrar Revendedor</span>
               </button>
             </div>
 
+            {sellers.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[#141414] border border-dashed border-[#2f2f2f] text-center mb-6">
+                <Users className="w-10 h-10 text-zinc-500 mx-auto mb-3" />
+                <div className="text-sm font-bold text-white mb-1">Aún no hay revendedores registrados</div>
+                <p className="text-xs text-zinc-400 max-w-md mx-auto mb-4">
+                  Crea un usuario revendedor para asignarle cuentas completas o perfiles individuales y darle acceso al portal de vendedores.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenCreateSeller}
+                  className="px-4 py-2 rounded-xl bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold inline-flex items-center gap-2"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Crear Primer Revendedor</span>
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-6">
               {sellers.map((s) => {
                 const assignedCount = accounts.filter(a => isAccountAssignedToSeller(a, s)).length;
                 const isSelected = selectedSellerForAccounts === s.id;
+                const sellerEmailDisplay = s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@hogarpro.com`;
                 return (
                   <div
                     key={s.id}
-                    className={`p-5 rounded-2xl flex flex-col justify-between transition-all duration-300 shadow-xl cursor-pointer ${isSelected
-                      ? "bg-[#1f1416] border-2 border-[#E50914] shadow-2xl shadow-red-950/70 scale-[1.02]"
-                      : "bg-[#141414] border border-[#2a2a2a] hover:border-[#E50914]/50 hover:scale-[1.01]"
+                    className={`p-5 rounded-2xl flex flex-col justify-between transition-all duration-300 shadow-xl ${isSelected
+                      ? "bg-[#1f1416] border-2 border-[#E50914] shadow-2xl shadow-red-950/70"
+                      : "bg-[#141414] border border-[#2a2a2a] hover:border-[#E50914]/50"
                       }`}
-                    onClick={() => setSelectedSellerForAccounts(isSelected ? null : s.id)}
                   >
                     <div>
                       <div className="flex items-start justify-between">
@@ -5222,7 +5866,18 @@ export default function OwnerDashboard() {
                             <span className={`w-2 h-2 rounded-full ${isSelected ? "bg-[#E50914] animate-ping" : "bg-[#E50914]"}`} />
                             <span>{s.name}</span>
                           </div>
-                          <div className="text-xs text-[#ff6666] font-mono mt-1 font-semibold">{s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@ventas.com`}</div>
+                          <div className="text-xs text-[#ff6666] font-mono mt-1 font-semibold flex items-center gap-1.5">
+                            <span>{sellerEmailDisplay}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(sellerEmailDisplay, "Correo de acceso")}
+                              aria-label={`Copiar correo de acceso de ${s.name}`}
+                              className="text-zinc-400 hover:text-white p-0.5"
+                              title="Copiar correo de acceso"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
                           <div className="text-[11px] text-zinc-400 mt-1 flex items-center gap-1.5">
                             <Phone className="w-3 h-3 text-zinc-500 shrink-0" />
                             <span>{s.phone}</span>
@@ -5234,7 +5889,7 @@ export default function OwnerDashboard() {
                           </span>
                           {isSelected && (
                             <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-[#E50914] text-white shadow-sm">
-                              Seleccionado
+                              Abierto
                             </span>
                           )}
                         </div>
@@ -5250,19 +5905,21 @@ export default function OwnerDashboard() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={() => handleOpenEditSeller(s)}
                             className="px-2.5 py-1 text-xs text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg flex items-center gap-1 transition"
-                            title="Editar Vendedor"
+                            title="Editar datos y clave del revendedor"
                           >
                             <Edit className="w-3 h-3" />
                             <span>Editar</span>
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleDeleteSeller(s.id, s.name)}
                             className="px-2.5 py-1 text-xs text-red-400 hover:text-white bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 rounded-lg flex items-center gap-1 transition"
-                            title="Eliminar Vendedor"
+                            title="Eliminar revendedor"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Eliminar</span>
@@ -5273,8 +5930,7 @@ export default function OwnerDashboard() {
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             setSelectedSellerForAccounts(isSelected ? null : s.id);
                           }}
                           className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${isSelected
@@ -5283,16 +5939,15 @@ export default function OwnerDashboard() {
                             }`}
                         >
                           <Tv className="w-3.5 h-3.5 text-[#E50914]" />
-                          <span>{isSelected ? "Ocultar" : `Cuentas (${assignedCount})`}</span>
+                          <span>{isSelected ? "Ocultar Cuentas" : `Ver Cuentas (${assignedCount})`}</span>
                         </button>
                         <Link
                           href={`/dashboard/seller?sellerId=${s.id}`}
-                          onClick={(e) => e.stopPropagation()}
                           className="py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-gradient-to-r from-red-950/60 to-black hover:bg-red-900/40 text-red-200 border border-red-500/40 transition shadow-sm"
-                          title={`Abrir el portal de vendedor tal como lo ve ${s.name}`}
+                          title={`Simular el portal de vendedor tal como lo ve ${s.name}`}
                         >
                           <ExternalLink className="w-3.5 h-3.5 text-[#E50914]" />
-                          <span>Ver Portal</span>
+                          <span>Simular Portal</span>
                         </Link>
                       </div>
                     </div>
@@ -5300,6 +5955,7 @@ export default function OwnerDashboard() {
                 );
               })}
             </div>
+            )}
 
             {/* PANEL DETALLADO DE CUENTAS ASIGNADAS AL VENDEDOR SELECCIONADO */}
             {selectedSellerForAccounts && (() => {
@@ -5362,7 +6018,7 @@ export default function OwnerDashboard() {
                         title="Asignar una Cuenta completa a este revendedor"
                       >
                         <Tv className="w-3.5 h-3.5" />
-                        <span>Cuenta</span>
+                        <span>Asignar Cuenta</span>
                       </button>
 
                       <button
@@ -5378,7 +6034,7 @@ export default function OwnerDashboard() {
                         title="Asignar 1 o varios perfiles disponibles a este revendedor"
                       >
                         <Monitor className="w-3.5 h-3.5" />
-                        <span>Perfil</span>
+                        <span>Asignar Perfil</span>
                       </button>
 
                       <button
@@ -5430,7 +6086,7 @@ export default function OwnerDashboard() {
                           className="px-4 py-2 bg-[#E50914] hover:bg-[#f40612] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-red-950/60"
                         >
                           <Tv className="w-3.5 h-3.5" />
-                          <span>Cuenta</span>
+                          <span>Asignar Cuenta</span>
                         </button>
                         <button
                           onClick={() => {
@@ -5444,7 +6100,7 @@ export default function OwnerDashboard() {
                           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-md shadow-indigo-950/60"
                         >
                           <Monitor className="w-3.5 h-3.5" />
-                          <span>Perfil</span>
+                          <span>Asignar Perfil</span>
                         </button>
                       </div>
                     </div>
@@ -5512,8 +6168,10 @@ export default function OwnerDashboard() {
                               <div className="font-mono text-xs text-white font-bold break-all flex items-center justify-between gap-1 mt-1">
                                 <span>{acc.email}</span>
                                 <button
-                                  onClick={() => navigator.clipboard.writeText(acc.email)}
-                                  className="text-zinc-500 hover:text-white shrink-0"
+                                  type="button"
+                                  onClick={() => handleCopyText(acc.email, "Correo")}
+                                  aria-label={`Copiar correo ${acc.email}`}
+                                  className="text-zinc-400 hover:text-white shrink-0 p-0.5"
                                   title="Copiar Correo"
                                 >
                                   <Copy className="w-3 h-3" />
@@ -5526,21 +6184,33 @@ export default function OwnerDashboard() {
                                   {showPassword[acc.id] ? acc.password : "••••••••"}
                                 </span>
                                 <button
+                                  type="button"
                                   onClick={() => setShowPassword(p => ({ ...p, [acc.id]: !p[acc.id] }))}
-                                  className="text-zinc-500 hover:text-white"
+                                  aria-label={showPassword[acc.id] ? `Ocultar contraseña de ${acc.email}` : `Mostrar contraseña de ${acc.email}`}
+                                  className="text-zinc-400 hover:text-white p-0.5"
+                                  title={showPassword[acc.id] ? "Ocultar" : "Mostrar"}
                                 >
                                   {showPassword[acc.id] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(acc.password || "", "Contraseña")}
+                                  aria-label={`Copiar contraseña de ${acc.email}`}
+                                  className="text-zinc-400 hover:text-white p-0.5"
+                                  title="Copiar Contraseña"
+                                >
+                                  <Copy className="w-3 h-3" />
                                 </button>
                               </div>
 
                               {/* Datos extra */}
                               <div className="mt-2.5 pt-2 border-t border-[#262626] grid grid-cols-2 gap-2 text-[11px]">
                                 <div>
-                                  <span className="text-zinc-500 block">Vencimiento:</span>
-                                  <span className="text-zinc-200 font-bold font-mono">{acc.expirationDate || "Sin fecha"}</span>
+                                  <span className="text-zinc-400 block">Vencimiento:</span>
+                                  <span className="text-zinc-200 font-bold font-mono">{formatDate(acc.expirationDate)}</span>
                                 </div>
                                 <div>
-                                  <span className="text-zinc-500 block">Perfiles:</span>
+                                  <span className="text-zinc-400 block">Perfiles:</span>
                                   <span className="text-zinc-200 font-mono">{accStats.occupiedCount}/{accStats.total}</span>
                                 </div>
                               </div>
@@ -5548,8 +6218,9 @@ export default function OwnerDashboard() {
 
                             {/* Acciones */}
                             <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-between gap-1.5 flex-wrap">
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-1 flex-wrap">
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     window.open(`/soporte-codigos?email=${encodeURIComponent(acc.email.trim())}`, "_blank");
                                   }}
@@ -5561,6 +6232,7 @@ export default function OwnerDashboard() {
                                 </button>
 
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenCreateSale(acc)}
                                   className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1 shadow-sm transition"
                                   title="Registrar venta de esta cuenta"
@@ -5569,7 +6241,27 @@ export default function OwnerDashboard() {
                                   <span>Vender</span>
                                 </button>
 
+                                {buildWhatsAppUrl(
+                                  activeSellerObj.phone,
+                                  `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n👤 ${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\n📅 Vence: ${formatDate(acc.expirationDate)}`
+                                ) && (
+                                  <a
+                                    href={buildWhatsAppUrl(
+                                      activeSellerObj.phone,
+                                      `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n👤 ${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\n📅 Vence: ${formatDate(acc.expirationDate)}`
+                                    ) || "#"}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:text-white bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/30 rounded-lg transition inline-flex items-center gap-1"
+                                    title="Enviar datos de acceso por WhatsApp al revendedor"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenAssignModal(acc, activeSellerObj.id, false, "full")}
                                   className="px-2 py-1 text-[11px] text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition inline-flex items-center gap-1"
                                   title="Asignar o reasignar Cuenta completa"
@@ -5579,6 +6271,7 @@ export default function OwnerDashboard() {
                                 </button>
 
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenAssignModal(acc, activeSellerObj.id, false, "screen")}
                                   className={`px-2 py-1 text-[11px] rounded-lg transition inline-flex items-center gap-1 ${accStats.availableCount > 0
                                     ? "text-indigo-200 hover:text-white bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40"
@@ -5667,30 +6360,51 @@ export default function OwnerDashboard() {
 
             {/* Barra de KPIs Operativos del Calendario */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-              <div
-                onClick={() => setCalendarViewTab("proximos")}
-                className="p-3.5 rounded-xl bg-[#141414] border border-amber-500/30 hover:border-amber-500 cursor-pointer transition shadow-md group"
+              <button
+                type="button"
+                onClick={() => {
+                  setCalendarViewTab("proximos");
+                  setCalendarListMode("expiring");
+                }}
+                className={`p-3.5 rounded-xl bg-[#141414] border text-left transition shadow-md group cursor-pointer ${calendarViewTab === "proximos" && calendarListMode !== "expired"
+                  ? "border-amber-400 ring-1 ring-amber-400/50"
+                  : "border-amber-500/30 hover:border-amber-500"
+                  }`}
               >
                 <div className="flex items-center justify-between text-xs text-amber-400 font-bold mb-1">
                   <span>Por Vencer (7 Días)</span>
                   <AlertCircle className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-xl font-black text-white font-mono">{expiringSoonAccounts.length}</div>
-                <div className="text-[10px] text-zinc-500 mt-0.5">Cuentas que requieren atención</div>
-              </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">Clic para listar y renovar →</div>
+              </button>
 
-              <div className="p-3.5 rounded-xl bg-[#141414] border border-red-500/30 shadow-md">
+              <button
+                type="button"
+                onClick={() => {
+                  setCalendarViewTab("proximos");
+                  setCalendarListMode("expired");
+                }}
+                className={`p-3.5 rounded-xl bg-[#141414] border text-left transition shadow-md cursor-pointer ${calendarViewTab === "proximos" && calendarListMode === "expired"
+                  ? "border-red-400 ring-1 ring-red-400/50"
+                  : "border-red-500/30 hover:border-red-500"
+                  }`}
+              >
                 <div className="flex items-center justify-between text-xs text-red-400 font-bold mb-1">
                   <span>Ya Vencidas</span>
                   <X className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-xl font-black text-white font-mono">{expiredAccounts.length}</div>
-                <div className="text-[10px] text-zinc-500 mt-0.5">Pendientes por reactivar</div>
-              </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">Clic para revisar y renovar →</div>
+              </button>
 
-              <div
+              <button
+                type="button"
                 onClick={() => setCalendarViewTab("recordatorios")}
-                className="p-3.5 rounded-xl bg-[#141414] border border-indigo-500/30 hover:border-indigo-500 cursor-pointer transition shadow-md"
+                className={`p-3.5 rounded-xl bg-[#141414] border text-left transition shadow-md cursor-pointer ${calendarViewTab === "recordatorios"
+                  ? "border-indigo-400 ring-1 ring-indigo-400/50"
+                  : "border-indigo-500/30 hover:border-indigo-500"
+                  }`}
               >
                 <div className="flex items-center justify-between text-xs text-indigo-400 font-bold mb-1">
                   <span>Recordatorios Activos</span>
@@ -5699,8 +6413,8 @@ export default function OwnerDashboard() {
                 <div className="text-xl font-black text-white font-mono">
                   {calendarReminders.filter(r => !r.completed).length}
                 </div>
-                <div className="text-[10px] text-zinc-500 mt-0.5">Notas y tareas pendientes</div>
-              </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">Ver o agregar notas →</div>
+              </button>
 
               <div className="p-3.5 rounded-xl bg-[#141414] border border-[#2f2f2f] shadow-md">
                 <div className="flex items-center justify-between text-xs text-zinc-400 font-bold mb-1">
@@ -5740,7 +6454,11 @@ export default function OwnerDashboard() {
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="hidden sm:inline-flex items-center gap-3 text-[11px] text-zinc-400">
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#E50914]" /> Vencimientos</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-indigo-400" /> Recordatorios</span>
+                    </span>
                     <button
                       onClick={handleTodayCalendar}
                       className="px-3 py-1.5 bg-[#E50914]/20 hover:bg-[#E50914]/40 text-[#ff6666] hover:text-white border border-[#E50914]/30 rounded-lg text-xs font-bold transition"
@@ -5772,8 +6490,9 @@ export default function OwnerDashboard() {
                         );
                       }
 
-                      const todayStr = new Date().toISOString().split("T")[0];
+                      const todayStr = formatLocalYMD();
                       const isToday = cell.dateStr === todayStr;
+                      const isPast = cell.dateStr < todayStr;
                       const isSelected = cell.dateStr === selectedCalendarDate;
 
                       // Cuentas que vencen este día
@@ -5811,9 +6530,9 @@ export default function OwnerDashboard() {
                           {/* Badges de eventos */}
                           <div className="mt-1 space-y-1">
                             {expiringAccountsOnDay.length > 0 && (
-                              <div className="px-1.5 py-0.5 rounded bg-[#E50914] text-white text-[9px] sm:text-[10px] font-black tracking-tight flex items-center gap-1 shadow-sm">
-                                <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                <span className="truncate">{expiringAccountsOnDay.length} {expiringAccountsOnDay.length === 1 ? "vence" : "vencen"}</span>
+                              <div className={`px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black tracking-tight flex items-center gap-1 shadow-sm ${isPast ? "bg-rose-950/90 text-rose-200 border border-rose-500/40" : "bg-[#E50914] text-white"}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isPast ? "bg-rose-400" : "bg-white"}`} />
+                                <span className="truncate">{expiringAccountsOnDay.length} {isPast ? (expiringAccountsOnDay.length === 1 ? "vencida" : "vencidas") : (expiringAccountsOnDay.length === 1 ? "vence" : "vencen")}</span>
                               </div>
                             )}
 
@@ -5832,8 +6551,11 @@ export default function OwnerDashboard() {
 
                 {/* PANEL DE DETALLE PARA LA FECHA SELECCIONADA */}
                 {(() => {
+                  const todayStr = formatLocalYMD();
                   const dayAccounts = accounts.filter(a => a.expirationDate && a.expirationDate.split("T")[0] === selectedCalendarDate);
                   const dayReminders = calendarReminders.filter(r => r.date === selectedCalendarDate);
+                  const isPastDay = selectedCalendarDate < todayStr;
+                  const isTodaySelected = selectedCalendarDate === todayStr;
 
                   return (
                     <div className="p-5 sm:p-6 rounded-2xl bg-[#141414] border border-[#2a2a2a] shadow-xl">
@@ -5842,13 +6564,13 @@ export default function OwnerDashboard() {
                         <div className="flex items-center gap-2.5">
                           <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />
                           <div>
-                            <h3 className="text-base font-black text-white tracking-tight flex items-center gap-2">
+                            <h3 className="text-base font-black text-white tracking-tight flex items-center gap-2 flex-wrap">
                               <Calendar className="w-4 h-4 text-[#E50914]" />
                               <span>Agenda del Día:</span>
-                              <span className="font-mono text-emerald-400">{selectedCalendarDate}</span>
+                              <span className="font-mono text-emerald-400">{formatDate(selectedCalendarDate)}</span>
                             </h3>
                             <div className="text-xs text-zinc-400 mt-0.5">
-                              {dayAccounts.length} cuentas vencen hoy • {dayReminders.length} recordatorios programados
+                              {dayAccounts.length} cuentas vencen esta fecha • {dayReminders.length} recordatorios programados
                             </div>
                           </div>
                         </div>
@@ -5860,13 +6582,13 @@ export default function OwnerDashboard() {
                           <div className="flex items-center justify-between mb-3">
                             <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
                               <Tv className="w-3.5 h-3.5 text-[#E50914]" />
-                              <span>Cuentas por Vencer ({dayAccounts.length})</span>
+                              <span>Cuentas del {formatDate(selectedCalendarDate)} ({dayAccounts.length})</span>
                             </span>
                           </div>
 
                           {dayAccounts.length === 0 ? (
-                            <div className="p-6 rounded-xl bg-[#101010] border border-dashed border-[#2a2a2a] text-center text-xs text-zinc-500">
-                              No hay cuentas de streaming programadas para vencer el {selectedCalendarDate}.
+                            <div className="p-6 rounded-xl bg-[#101010] border border-dashed border-[#2a2a2a] text-center text-xs text-zinc-400">
+                              No hay cuentas de streaming programadas para vencer el {formatDate(selectedCalendarDate)}.
                             </div>
                           ) : (
                             <div className="space-y-2.5">
@@ -5889,9 +6611,19 @@ export default function OwnerDashboard() {
                                     </div>
 
                                     <div className="flex flex-col items-end gap-1.5">
-                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30 animate-pulse">
-                                        Vence Hoy
-                                      </span>
+                                      {isPastDay ? (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950 text-red-300 border border-red-500/40">
+                                          Vencida
+                                        </span>
+                                      ) : isTodaySelected ? (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30 animate-pulse">
+                                          Vence Hoy
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-600/40">
+                                          Vence {formatDate(acc.expirationDate)}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
 
@@ -5914,11 +6646,12 @@ export default function OwnerDashboard() {
                                       <span>Vender</span>
                                     </button>
                                     <button
-                                      onClick={() => handleOpenEditModal(acc)}
-                                      className="px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg transition"
+                                      onClick={() => handleOpenEditModal(acc, true)}
+                                      title="Abrir edición con +1 mes precalculado"
+                                      className="px-2.5 py-1 text-[11px] text-zinc-200 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg transition inline-flex items-center gap-1"
                                     >
                                       <Edit className="w-3 h-3 inline" />
-                                      <span>Renovar</span>
+                                      <span>Renovar +1m</span>
                                     </button>
                                   </div>
                                 </div>
@@ -6066,45 +6799,78 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {/* VISTA 2: LISTADO DE PRÓXIMOS 7 DÍAS */}
-            {calendarViewTab === "proximos" && (
+            {/* VISTA 2: LISTADO DE PRÓXIMOS 7 DÍAS O YA VENCIDAS */}
+            {calendarViewTab === "proximos" && (() => {
+              const isShowingExpired = calendarListMode === "expired";
+              const listAccounts = isShowingExpired ? expiredAccounts : expiringSoonAccounts;
+
+              return (
               <div className="p-5 rounded-2xl bg-[#141414] border border-[#2a2a2a]">
-                <div className="flex items-center justify-between pb-3 border-b border-[#262626] mb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#262626] mb-4">
                   <div className="flex items-center gap-2">
-                    <div className="w-1.5 h-5 bg-amber-500 rounded-full" />
+                    <div className={`w-1.5 h-5 rounded-full ${isShowingExpired ? "bg-red-500" : "bg-amber-500"}`} />
                     <h3 className="text-sm font-black text-white uppercase tracking-wider">
-                      Cuentas que vencen en los próximos 7 días ({expiringSoonAccounts.length})
+                      {isShowingExpired
+                        ? `Cuentas Ya Vencidas (${expiredAccounts.length})`
+                        : `Cuentas que vencen en los próximos 7 días (${expiringSoonAccounts.length})`}
                     </h3>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setCalendarListMode("expiring")}
+                      className={`px-3 py-1 rounded-lg font-bold transition ${!isShowingExpired ? "bg-amber-500 text-black" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
+                    >
+                      Próximos 7d ({expiringSoonAccounts.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarListMode("expired")}
+                      className={`px-3 py-1 rounded-lg font-bold transition ${isShowingExpired ? "bg-[#E50914] text-white" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
+                    >
+                      Ya Vencidas ({expiredAccounts.length})
+                    </button>
                   </div>
                 </div>
 
-                {expiringSoonAccounts.length === 0 ? (
+                {listAccounts.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span>Todo al día. No hay cuentas por vencer en los próximos 7 días.</span>
+                    <span>
+                      {isShowingExpired
+                        ? "Excelente. No hay cuentas vencidas pendientes por renovar."
+                        : "Todo al día. No hay cuentas por vencer en los próximos 7 días."}
+                    </span>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {expiringSoonAccounts.map((acc) => {
+                    {listAccounts.map((acc) => {
                       const exp = parseLocalDateOnly(acc.expirationDate) || new Date();
                       const today = new Date();
-                      today.setHours(0,0,0,0);
+                      today.setHours(0, 0, 0, 0);
                       const diffDays = Math.round((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
 
                       return (
-                        <div key={acc.id} className="p-4 rounded-xl bg-[#181818] border border-amber-500/30 flex flex-col justify-between shadow-lg">
+                        <div key={acc.id} className={`p-4 rounded-xl bg-[#181818] border flex flex-col justify-between shadow-lg ${isShowingExpired ? "border-red-500/35" : "border-amber-500/30"}`}>
                           <div>
                             <div className="flex items-center justify-between mb-2">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${acc.platformColor}`}>
                                 {acc.platform}
                               </span>
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30">
-                                {diffDays === 0 ? "Vence Hoy" : `En ${diffDays} días`}
-                              </span>
+                              {diffDays < 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950 text-red-300 border border-red-500/30">
+                                  Hace {Math.abs(diffDays)} {Math.abs(diffDays) === 1 ? "día" : "días"}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30">
+                                  {diffDays === 0 ? "Vence Hoy" : `En ${diffDays} días`}
+                                </span>
+                              )}
                             </div>
                             <div className="font-mono text-xs font-bold text-white break-all">{acc.email}</div>
                             <div className="text-[11px] text-zinc-400 mt-1">
-                              Vendedor: <span className="text-zinc-200">{acc.seller}</span> • Vence: <span className="text-amber-400 font-mono font-bold">{acc.expirationDate}</span>
+                              Vendedor: <span className="text-zinc-200">{acc.seller}</span> • Vence: <span className={`font-mono font-bold ${isShowingExpired ? "text-red-400" : "text-amber-400"}`}>{formatDate(acc.expirationDate)}</span>
                             </div>
                           </div>
 
@@ -6126,10 +6892,11 @@ export default function OwnerDashboard() {
                               Vender
                             </button>
                             <button
-                              onClick={() => handleOpenEditModal(acc)}
-                              className="px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg"
+                              onClick={() => handleOpenEditModal(acc, true)}
+                              title="Renovar fecha +1 mes en el mismo día"
+                              className="px-2.5 py-1 text-[11px] text-zinc-200 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg"
                             >
-                              Renovar
+                              Renovar +1m
                             </button>
                           </div>
                         </div>
@@ -6138,7 +6905,8 @@ export default function OwnerDashboard() {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* VISTA 3: TODOS LOS RECORDATORIOS GLOBALES */}
             {calendarViewTab === "recordatorios" && (
@@ -6173,9 +6941,55 @@ export default function OwnerDashboard() {
                   </div>
                 </div>
 
+                {/* Alta rápida de recordatorio directo desde aquí */}
+                <form onSubmit={handleAddReminder} className="mb-4 p-3 rounded-xl bg-[#101010] border border-[#282828] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] text-zinc-400 uppercase font-bold mb-1">Nuevo Recordatorio</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="ej: Cobrar renovación a Andrés..."
+                      value={newReminderTitle}
+                      onChange={(e) => setNewReminderTitle(e.target.value)}
+                      className="w-full bg-[#161616] border border-[#2c2c2c] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-[#E50914]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-zinc-400 uppercase font-bold mb-1">Fecha</label>
+                    <input
+                      type="date"
+                      value={selectedCalendarDate}
+                      onChange={(e) => setSelectedCalendarDate(e.target.value)}
+                      className="w-full bg-[#161616] border border-[#2c2c2c] rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#E50914]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-zinc-400 uppercase font-bold mb-1">Categoría</label>
+                    <select
+                      value={newReminderCategory}
+                      onChange={(e: any) => setNewReminderCategory(e.target.value)}
+                      className="w-full bg-[#161616] border border-[#2c2c2c] rounded-xl px-2 py-1.5 text-xs text-white focus:outline-none focus:border-[#E50914]"
+                    >
+                      <option value="renovacion">Renovación</option>
+                      <option value="cobro">Cobro</option>
+                      <option value="proveedor">Proveedor</option>
+                      <option value="general">General</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      className="w-full py-1.5 px-3 bg-[#E50914] hover:bg-[#f40612] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Agregar</span>
+                    </button>
+                  </div>
+                </form>
+
                 {calendarReminders.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-400">
-                    No tienes ningún recordatorio registrado. Selecciona una fecha en el calendario para crear uno.
+                    No tienes ningún recordatorio registrado. Usa el formulario arriba para crear uno rápido.
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -6195,6 +7009,7 @@ export default function OwnerDashboard() {
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <button
                               type="button"
+                              aria-label={rem.completed ? `Marcar "${rem.title}" como pendiente` : `Marcar "${rem.title}" como completado`}
                               onClick={() => handleToggleReminder(rem.id)}
                               className={`w-5 h-5 rounded-md flex items-center justify-center transition shrink-0 ${rem.completed ? "bg-emerald-600 text-white" : "border border-zinc-600 hover:border-emerald-500 text-transparent"
                                 }`}
@@ -6254,8 +7069,10 @@ export default function OwnerDashboard() {
         {/* MODAL CREAR / EDITAR CUENTA MAESTRA */}
         {isAccountModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-lg rounded-2xl p-6 shadow-2xl shadow-black/90 relative animate-in fade-in zoom-in duration-200">
+            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl shadow-black/90 relative animate-in fade-in zoom-in duration-200">
               <button
+                type="button"
+                aria-label="Cerrar modal de cuenta maestra"
                 onClick={() => setIsAccountModalOpen(false)}
                 className="absolute top-4 right-4 text-zinc-400 hover:text-white w-8 h-8 rounded-full bg-[#262626] hover:bg-[#333333] flex items-center justify-center transition"
               >
@@ -6309,17 +7126,30 @@ export default function OwnerDashboard() {
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
                     />
+                    <p className="text-[10px] text-zinc-400 mt-1">
+                      Los alias con &quot;+&quot; también funcionan en Soporte Códigos.
+                    </p>
                   </div>
                   <div>
                     <label className="block font-medium text-zinc-300 mb-1">Contraseña</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="••••••••"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showModalAccountPassword ? "text" : "password"}
+                        required
+                        placeholder="••••••••"
+                        value={formData.password}
+                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                        className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl pl-3 pr-9 py-2 text-white font-mono focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showModalAccountPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                        onClick={() => setShowModalAccountPassword((v) => !v)}
+                        className="absolute right-2.5 top-2 text-zinc-400 hover:text-white p-0.5"
+                      >
+                        {showModalAccountPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -6563,15 +7393,20 @@ export default function OwnerDashboard() {
                         type="button"
                         onClick={() => {
                           setIsExpDateManuallyEdited(false);
-                          setFormData((prev) => ({
-                            ...prev,
-                            expirationDate: addOneMonthSameDay(prev.purchaseDate || undefined)
-                          }));
+                          setFormData((prev) => {
+                            const baseRef = editingAccountId
+                              ? (prev.expirationDate || prev.purchaseDate || formatLocalYMD())
+                              : (prev.purchaseDate || formatLocalYMD());
+                            return {
+                              ...prev,
+                              expirationDate: addOneMonthSameDay(baseRef)
+                            };
+                          });
                         }}
                         className="text-[10px] text-emerald-400 hover:text-emerald-300 font-semibold transition cursor-pointer"
-                        title="Calcular vencimiento el mismo día del próximo mes"
+                        title="Sumar +1 mes manteniendo el mismo día del mes"
                       >
-                        Mismo día (+1 mes)
+                        +1 mes (mismo día)
                       </button>
                     </div>
                     <input
@@ -6650,9 +7485,13 @@ export default function OwnerDashboard() {
                         <option key={s.id} value={s.name}>{s.name} ({s.email})</option>
                       ))}
                     </select>
-                    {formData.assignmentType === "screens" && (
+                    {formData.assignmentType === "screens" ? (
                       <p className="text-[10px] text-indigo-400 mt-1">
-                        Cuenta asignada por perfiles individuales. Libera o edita los perfiles arriba o desde &quot;Perfil&quot;.
+                        Cuenta asignada por perfiles individuales. Libera o edita los perfiles arriba o desde &quot;Asignar Perfil&quot;.
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-zinc-400 mt-1">
+                        Cambiar aquí solo actualiza el inventario. Para registrar el cobro en Finanzas, usa &quot;Vender&quot; o &quot;Asignar Cuenta&quot;.
                       </p>
                     )}
                   </div>
@@ -6721,8 +7560,9 @@ export default function OwnerDashboard() {
                   </div>
                   <button
                     type="button"
+                    aria-label="Cerrar modal de asignación"
                     onClick={() => setIsAssignModalOpen(false)}
-                    className="text-zinc-500 hover:text-white p-1"
+                    className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -6973,23 +7813,51 @@ export default function OwnerDashboard() {
                 </div>
 
                 {(assignMode === "screen" || selectedSellerToAssign !== "") && (
-                  <div className="mb-4">
-                    <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
-                      {assignMode === "screen" && sortedSelectedScreens.length > 1
-                        ? `Precio Total Cobrado al Revendedor ($ por ${sortedSelectedScreens.length} perfiles)`
-                        : "Precio Cobrado al Revendedor ($)"}
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.5"
-                      value={assignSalePrice}
-                      onChange={(e) => {
-                        setAssignPriceManuallyEdited(true);
-                        setAssignSalePrice(Number(e.target.value));
-                      }}
-                      className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#E50914]"
-                    />
+                  <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
+                        {assignMode === "screen" && sortedSelectedScreens.length > 1
+                          ? `Precio Cobrado ($ por ${sortedSelectedScreens.length} perfiles)`
+                          : "Precio Cobrado al Revendedor ($)"}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        value={assignSalePrice}
+                        onChange={(e) => {
+                          setAssignPriceManuallyEdited(true);
+                          setAssignSalePrice(Number(e.target.value));
+                        }}
+                        className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#E50914]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
+                        Método de Pago (Para Finanzas)
+                      </label>
+                      <select
+                        value={assignPaymentMethod}
+                        onChange={(e) => setAssignPaymentMethod(e.target.value as any)}
+                        className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#E50914]"
+                      >
+                        <option value="efectivo">Efectivo</option>
+                        <option value="nequi">Nequi</option>
+                        <option value="daviplata">Daviplata</option>
+                        <option value="transferencia">Transferencia</option>
+                        <option value="binance">Binance / USDT</option>
+                        <option value="otro">Otro</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {assignMode === "full" && selectedSellerToAssign !== "" && modalStats.occupiedCount > 0 && !modalStats.isFullSellerAccount && (
+                  <div className="mb-3 p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      Esta cuenta ya tiene <strong>{modalStats.occupiedCount} perfil(es)</strong> ocupados. Confirmar en modo <strong>Cuenta</strong> reemplazará esos cupos y entregará toda la cuenta al revendedor seleccionado.
+                    </span>
                   </div>
                 )}
 
@@ -6997,8 +7865,10 @@ export default function OwnerDashboard() {
                   <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
                     {assignMode === "screen"
-                      ? `Al confirmar, ${sortedSelectedScreens.length === 1 ? "el perfil seleccionado" : `los ${sortedSelectedScreens.length} perfiles seleccionados`} quedará${sortedSelectedScreens.length === 1 ? "" : "n"} asignado${sortedSelectedScreens.length === 1 ? "" : "s"} a este revendedor y pasará${sortedSelectedScreens.length === 1 ? "" : "n"} a aparecer en gris. Los demás perfiles libres seguirán disponibles.`
-                      : "Al seleccionar un revendedor y confirmar, la Cuenta completa pasará a estado Vendida y se registrará automáticamente en Finanzas."}
+                      ? `Al confirmar, ${sortedSelectedScreens.length === 1 ? "el perfil seleccionado" : `los ${sortedSelectedScreens.length} perfiles seleccionados`} quedará${sortedSelectedScreens.length === 1 ? "" : "n"} asignado${sortedSelectedScreens.length === 1 ? "" : "s"} a este revendedor y se registrará la venta en Finanzas.`
+                      : selectedSellerToAssign
+                        ? "Al confirmar, la Cuenta completa pasará a estado Vendida y se registrará automáticamente en Finanzas."
+                        : "Sin vendedor seleccionado: la cuenta volverá a estado Disponible (Stock Libre) sin crear venta en Finanzas."}
                   </span>
                 </div>
 
@@ -7040,6 +7910,8 @@ export default function OwnerDashboard() {
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
             <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-4xl rounded-2xl p-6 shadow-2xl shadow-black/90 relative animate-in fade-in zoom-in duration-200 max-h-[92vh] overflow-y-auto">
               <button
+                type="button"
+                aria-label="Cerrar modal de importación"
                 onClick={() => setIsExcelModalOpen(false)}
                 className="absolute top-4 right-4 text-zinc-400 hover:text-white w-8 h-8 rounded-full bg-[#262626] hover:bg-[#333333] flex items-center justify-center transition"
               >
@@ -7186,8 +8058,8 @@ export default function OwnerDashboard() {
                   <div className="text-sm font-semibold text-white">
                     {excelFile ? excelFile.name : "Selecciona o arrastra tu archivo Excel / CSV aquí"}
                   </div>
-                  <div className="text-xs text-zinc-500 mt-1">
-                    Formatos soportados: .xlsx, .xls, .csv
+                  <div className="text-xs text-zinc-400 mt-1">
+                    Formatos soportados: .xlsx, .xls, .csv • Columnas vacías usan: País = Global, Verificada = Funciona, Vencimiento = +1 mes, Costo = $0
                   </div>
                 </div>
               </div>
@@ -7204,8 +8076,10 @@ export default function OwnerDashboard() {
               {excelPreviewData.length > 0 && !importSuccessMessage && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-xs font-semibold text-zinc-300 mb-2">
-                    <span className="flex items-center gap-2">
-                      <span>Vista Previa del Archivo ({excelPreviewData.length} cuentas detectadas)</span>
+                    <span className="flex items-center gap-2 flex-wrap">
+                      <span>
+                        Vista Previa ({excelPreviewData.length > 20 ? `mostrando primeras 20 de ${excelPreviewData.length}` : `${excelPreviewData.length} cuentas detectadas`})
+                      </span>
                       {selectedImportPlatform !== "auto" && (
                         <span className="px-2 py-0.5 rounded bg-red-950/50 text-red-300 border border-red-500/30 text-[10px]">
                           Asignando a: {selectedImportPlatform}
@@ -7339,8 +8213,10 @@ export default function OwnerDashboard() {
         {/* MODAL CREAR NUEVO VENDEDOR */}
         {isSellerModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-md rounded-2xl p-6 shadow-2xl shadow-black/90 relative animate-in fade-in zoom-in duration-200">
+            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl shadow-black/90 relative animate-in fade-in zoom-in duration-200">
               <button
+                type="button"
+                aria-label="Cerrar modal de revendedor"
                 onClick={() => setIsSellerModalOpen(false)}
                 className="absolute top-4 right-4 text-zinc-400 hover:text-white w-8 h-8 rounded-full bg-[#262626] hover:bg-[#333333] flex items-center justify-center transition"
               >
@@ -7412,6 +8288,46 @@ export default function OwnerDashboard() {
                     placeholder="412 000 1122"
                   />
                 </div>
+
+                {newSellerEmail && newSellerPassword && (
+                  <div className="p-2.5 rounded-xl bg-[#121212] border border-[#262626] flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] text-zinc-400">¿Compartir accesos ahora?</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(
+                            `Acceso HogarPro (Revendedor)\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`,
+                            "Accesos del revendedor"
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copiar</span>
+                      </button>
+                      {buildWhatsAppUrl(
+                        newSellerPhone,
+                        `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\n🔗 Portal: /login\n📧 Usuario: ${newSellerEmail}\n🔑 Contraseña: ${newSellerPassword}`
+                      ) && (
+                        <a
+                          href={
+                            buildWhatsAppUrl(
+                              newSellerPhone,
+                              `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\n🔗 Portal: /login\n📧 Usuario: ${newSellerEmail}\n🔑 Contraseña: ${newSellerPassword}`
+                            ) || "#"
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div className="pt-4 border-t border-[#262626] flex justify-end gap-2">
                   <button
@@ -7579,12 +8495,17 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* MODAL REGISTRAR NUEVA VENTA (DETAL / MAYOR / EN PERSONA) */}
+        {/* MODAL REGISTRAR / EDITAR VENTA (DETAL / MAYOR / EN PERSONA) */}
         {isSaleModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-xl rounded-2xl p-5 sm:p-6 shadow-2xl shadow-black/90 relative my-8 animate-in fade-in zoom-in duration-200">
+            <div className="bg-[#181818] border border-[#2f2f2f] w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 sm:p-6 shadow-2xl shadow-black/90 relative my-8 animate-in fade-in zoom-in duration-200">
               <button
-                onClick={() => setIsSaleModalOpen(false)}
+                type="button"
+                aria-label="Cerrar modal de venta"
+                onClick={() => {
+                  setEditingSaleId(null);
+                  setIsSaleModalOpen(false);
+                }}
                 className="absolute top-4 right-4 text-zinc-400 hover:text-white w-8 h-8 rounded-full bg-[#262626] hover:bg-[#333333] flex items-center justify-center transition"
               >
                 <X className="w-4 h-4" />
@@ -7598,11 +8519,13 @@ export default function OwnerDashboard() {
                   <div className="flex items-center gap-2">
                     <div className="w-1.5 h-4 bg-[#E50914] rounded-full" />
                     <h3 className="text-lg font-black text-white">
-                      Registrar Venta en el Libro
+                      {editingSaleId ? "Editar Venta en el Libro" : "Registrar Venta en el Libro"}
                     </h3>
                   </div>
                   <p className="text-xs text-zinc-400 pl-3.5 mt-0.5">
-                    Venta al detal, venta al mayor o cobro en persona con ganancia personalizada
+                    {editingSaleId
+                      ? "Modifica el monto, método de pago o notas de este registro financiero"
+                      : "Venta al detal, venta al mayor o cobro en persona con ganancia personalizada"}
                   </p>
                 </div>
               </div>
@@ -7765,7 +8688,16 @@ export default function OwnerDashboard() {
                 </div>
 
                 {/* Selector de Pantalla al vender cuenta de stock al detal */}
-                {saleForm.selectedAccountId !== "manual" && saleForm.type === "detal" && (() => {
+                {!editingSaleId && saleForm.selectedAccountId !== "manual" && saleForm.type === "mayor" && (
+                  <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-500/40 text-[11px] text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      Al registrar como <strong>Venta al Mayor</strong> vinculada a una cuenta en stock, todos sus perfiles disponibles pasarán a estado ocupado para el comprador.
+                    </span>
+                  </div>
+                )}
+
+                {!editingSaleId && saleForm.selectedAccountId !== "manual" && saleForm.type === "detal" && (() => {
                   const linkedAcc = accounts.find(a => a.id === saleForm.selectedAccountId);
                   if (!linkedAcc) return null;
                   const linkedStats = getAccountScreenStats(linkedAcc);
@@ -7936,9 +8868,9 @@ export default function OwnerDashboard() {
                       />
                     </div>
                   </div>
-                  <p className="text-[10px] text-zinc-400 mt-2 flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <span>La ganancia se calcula como (Precio Cobrado - Costo), pero puedes modificarla directamente si cobraste un recargo o ajuste.</span>
+                  <p className="text-[10px] text-zinc-400 mt-2 flex items-start gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                    <span>Ganancia = Cobrado - Costo. Si ya registraste el lote en Gastos Operativos, deja Costo en $0 para no descontarlo dos veces.</span>
                   </p>
                 </div>
 
@@ -7957,7 +8889,10 @@ export default function OwnerDashboard() {
                 <div className="pt-3 border-t border-[#262626] flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsSaleModalOpen(false)}
+                    onClick={() => {
+                      setEditingSaleId(null);
+                      setIsSaleModalOpen(false);
+                    }}
                     className="px-4 py-2 rounded-xl bg-[#282828] hover:bg-[#383838] text-zinc-300 font-medium transition"
                   >
                     Cancelar
@@ -7967,7 +8902,7 @@ export default function OwnerDashboard() {
                     className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold shadow-lg shadow-emerald-950/40 flex items-center gap-1.5 transition"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Guardar y Sumar Ganancia</span>
+                    <span>{editingSaleId ? "Guardar Cambios" : "Guardar y Sumar Ganancia"}</span>
                   </button>
                 </div>
               </form>
@@ -7978,7 +8913,7 @@ export default function OwnerDashboard() {
         {/* MODAL REGISTRAR / EDITAR GASTO OPERATIVO */}
         {isExpenseModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-            <div className="bg-[#181818] border border-[#2e2e2e] rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-[#181818] border border-[#2e2e2e] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
               <div className="p-5 border-b border-[#282828] flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center border border-rose-500/30">
@@ -7994,6 +8929,8 @@ export default function OwnerDashboard() {
                   </div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Cerrar modal de gasto"
                   onClick={() => setIsExpenseModalOpen(false)}
                   className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition"
                 >
@@ -8101,6 +9038,11 @@ export default function OwnerDashboard() {
                     className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500"
                   />
                 </div>
+
+                <p className="text-[10px] text-zinc-400 flex items-start gap-1.5">
+                  <Info className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                  <span>Tip: Si ya ingresaste el costo mensual individual dentro de cada cuenta o venta, no vuelvas a cargar esa misma compra aquí.</span>
+                </p>
 
                 <div className="pt-3 border-t border-[#262626] flex justify-end gap-2">
                   <button

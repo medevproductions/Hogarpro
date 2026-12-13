@@ -85,8 +85,17 @@ export default function LatamPhoneInput({
         setIsOpen(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   const handleSelectCountry = (country: LatamCountry) => {
@@ -121,6 +130,8 @@ export default function LatamPhoneInput({
           type="button"
           disabled={disabled}
           onClick={() => setIsOpen((prev) => !prev)}
+          aria-label={`Seleccionar código de país (${selectedCountry.name} ${selectedCountry.dialCode})`}
+          aria-expanded={isOpen}
           className="flex items-center gap-1.5 px-3 py-2.5 bg-[#09090B] border border-white/10 border-r-0 rounded-l-xl text-sm font-medium text-zinc-100 hover:bg-[#121216] focus:outline-none transition select-none disabled:opacity-50"
           title={`${selectedCountry.name} (${selectedCountry.dialCode})`}
         >
@@ -180,12 +191,14 @@ export default function LatamPhoneInput({
 
       <input
         type="tel"
+        inputMode="tel"
         required={required}
         disabled={disabled}
         placeholder={placeholder}
         value={localNumber}
         onChange={handleLocalNumberChange}
-        className="w-full bg-[#09090B] border border-white/10 rounded-r-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
+        aria-label="Número de WhatsApp o teléfono"
+        className="w-full bg-[#09090B] border border-white/10 rounded-r-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-white/40 focus:ring-2 focus:ring-white/10 transition font-sans"
       />
     </div>
   );

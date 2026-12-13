@@ -51,6 +51,7 @@ import {
   applyRepeatGuardParams,
   extractCodeTimestampMs
 } from "@/lib/code-query-filters";
+import { copyToClipboard } from "@/lib/clipboard";
 
 type ActionType = "auto" | "actualizar_hogar" | "acceso_temporal" | "login_code" | "verification_code" | "reset_password";
 
@@ -58,6 +59,7 @@ interface ActionOption {
   id: ActionType;
   label: string;
   subtitle: string;
+  helperTip: string;
   badge: string;
   icon: React.ReactNode;
 }
@@ -66,7 +68,8 @@ const ACTION_OPTIONS: ActionOption[] = [
   {
     id: "login_code",
     label: "Código de Inicio",
-    subtitle: "4 dígitos en pantalla TV",
+    subtitle: "4 dígitos en TV o móvil",
+    helperTip: "Úsalo cuando Netflix pida ingresar un código corto de 4 dígitos para iniciar sesión.",
     badge: "4 dígitos",
     icon: <Zap className="w-4 h-4 text-emerald-400" />
   },
@@ -74,20 +77,23 @@ const ACTION_OPTIONS: ActionOption[] = [
     id: "verification_code",
     label: "Código de Confirmación",
     subtitle: "6 dígitos de verificación",
+    helperTip: "Úsalo cuando Netflix envíe un código de seguridad de 6 dígitos para confirmar tu identidad.",
     badge: "6 dígitos",
     icon: <Clock className="w-4 h-4 text-sky-400" />
   },
   {
     id: "actualizar_hogar",
     label: "Actualizar Hogar",
-    subtitle: "Confirmar red doméstica",
+    subtitle: "Fijar Wi-Fi principal",
+    helperTip: "Cuidado: cambia la red principal de toda la cuenta. Úsalo solo en el TV principal o cuenta completa.",
     badge: "Enlace",
     icon: <Home className="w-4 h-4 text-blue-400" />
   },
   {
     id: "acceso_temporal",
     label: "Acceso de Viaje",
-    subtitle: "TV fuera del hogar",
+    subtitle: "Ver temporalmente fuera",
+    helperTip: "Recomendado para perfiles compartidos: da acceso temporal ('Estoy de viaje') sin desconectar otros TVs.",
     badge: "Enlace",
     icon: <Plane className="w-4 h-4 text-indigo-400" />
   },
@@ -95,13 +101,15 @@ const ACTION_OPTIONS: ActionOption[] = [
     id: "reset_password",
     label: "Cambiar Clave",
     subtitle: "Restablecer contraseña",
+    helperTip: "Obtiene el enlace oficial de Netflix para asignar una contraseña nueva a la cuenta.",
     badge: "Enlace",
     icon: <KeyRound className="w-4 h-4 text-rose-400" />
   },
   {
     id: "auto",
     label: "Detección Automática",
-    subtitle: "Cualquier solicitud reciente",
+    subtitle: "El más reciente enviado",
+    helperTip: "¿No sabes qué llegó? Busca automáticamente el último código o enlace válido recibido (últimos 15 min).",
     badge: "Automático",
     icon: <Sparkles className="w-4 h-4 text-amber-400" />
   }
@@ -130,7 +138,12 @@ export default function SoporteCodigosPage() {
     isLink?: boolean;
     message?: string;
     success?: boolean;
+    receivedAt?: string;
+    priorCode?: string;
+    errorType?: "validation" | "auth" | "rate_limit" | "network" | "timeout";
   } | null>(null);
+  const [accountsVersion, setAccountsVersion] = useState(0);
+  const [totalSuggestionMatches, setTotalSuggestionMatches] = useState(0);
   const [copied, setCopied] = useState(false);
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
@@ -166,8 +179,16 @@ export default function SoporteCodigosPage() {
       }
     }
 
-    syncAccountsFromCloud(true).catch(console.warn);
+    syncAccountsFromCloud(true).then(() => setAccountsVersion(v => v + 1)).catch(console.warn);
     syncUsersFromCloud(true).catch(console.warn);
+
+    const handleAccountsUpdated = () => setAccountsVersion(v => v + 1);
+    window.addEventListener("streamhub_accounts_updated", handleAccountsUpdated);
+    window.addEventListener("storage", handleAccountsUpdated);
+    return () => {
+      window.removeEventListener("streamhub_accounts_updated", handleAccountsUpdated);
+      window.removeEventListener("storage", handleAccountsUpdated);
+    };
   }, []);
 
   const cancelActiveSearch = () => {
@@ -228,7 +249,7 @@ export default function SoporteCodigosPage() {
     }
 
     return mapped.filter((a) => isAccountAssignedToSeller(a, currentUser));
-  }, [currentUser]);
+  }, [currentUser, accountsVersion]);
 
   // Manejador de Login Directo en la Página
   const handleInPageLogin = async (e: React.FormEvent) => {
@@ -258,6 +279,7 @@ export default function SoporteCodigosPage() {
             setLoginPassword("");
             setLoginError(null);
           } else {
+            setCurrentUser(null);
             setLoginError("Esta cuenta no tiene permisos de Administrador. Cambia a la pestaña 'Revendedor' para iniciar sesión.");
             setLoginLoading(false);
             return;
@@ -291,7 +313,23 @@ export default function SoporteCodigosPage() {
     setEmail("");
   };
 
-  // Manejador del cambio de texto con debounce de 1 segundo para sugerencias
+  // Manejador del cambio de texto con filtro rápido (150ms) para sugerencias
+  const filterAccountSuggestions = (rawVal: string) => {
+    if (assignedAccounts.length === 0) {
+      setSuggestions([]);
+      setTotalSuggestionMatches(0);
+      setShowSuggestions(false);
+      return;
+    }
+    const trimmed = cleanAccountEmail(rawVal);
+    const matches = trimmed
+      ? assignedAccounts.filter((acc) => cleanAccountEmail(acc.email).includes(trimmed))
+      : assignedAccounts;
+    setTotalSuggestionMatches(matches.length);
+    setSuggestions(matches.slice(0, 8));
+    setShowSuggestions(matches.length > 0);
+  };
+
   const handleEmailChange = (val: string) => {
     cancelActiveSearch();
     setIsSearching(false);
@@ -305,24 +343,9 @@ export default function SoporteCodigosPage() {
       clearTimeout(debounceTimerRef.current);
     }
 
-    const trimmed = cleanAccountEmail(val);
-    if (!trimmed) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-
-    // Esperar exactamente 1 segundo (1000ms) después de escribir para mostrar sugerencias
     debounceTimerRef.current = setTimeout(() => {
-      if (assignedAccounts.length > 0) {
-        const matches = assignedAccounts.filter(acc => {
-          const accEmail = cleanAccountEmail(acc.email);
-          return accEmail.includes(trimmed);
-        });
-        setSuggestions(matches.slice(0, 6));
-        setShowSuggestions(matches.length > 0);
-      }
-    }, 1000);
+      filterAccountSuggestions(val);
+    }, 150);
   };
 
   const handleSelectSuggestion = (acc: StoredStreamingAccount) => {
@@ -340,11 +363,16 @@ export default function SoporteCodigosPage() {
   };
 
   // Consulta de Código
-  const handleSearch = async (e?: React.FormEvent, options?: { ignoreCode?: string }) => {
+  const handleSearch = async (e?: React.FormEvent, options?: { ignoreCode?: string; overrideAction?: ActionType }) => {
     if (e) e.preventDefault();
     cancelActiveSearch();
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     setShowSuggestions(false);
+
+    const activeAction = options?.overrideAction ?? selectedAction;
+    if (options?.overrideAction && options.overrideAction !== selectedAction) {
+      setSelectedAction(options.overrideAction);
+    }
 
     const cleanEmail = cleanAccountEmail(email);
     if (!cleanEmail || !cleanEmail.includes("@")) {
@@ -352,6 +380,7 @@ export default function SoporteCodigosPage() {
       setResult({
         success: false,
         email: cleanEmail,
+        errorType: "validation",
         message: "Por favor ingresa un correo de Netflix válido (ej: micuenta@gmail.com)."
       });
       return;
@@ -377,8 +406,13 @@ export default function SoporteCodigosPage() {
       (result?.success &&
       result?.code &&
       cleanAccountEmail(result.email || "") === cleanEmail &&
-      (!result.actionType || result.actionType === selectedAction || selectedAction === "auto")
+      (!result.actionType || result.actionType === activeAction || activeAction === "auto")
         ? result.code
+        : undefined);
+    const preservedPriorCode =
+      previousVisibleCode ||
+      (repeatGuardRef.current?.email === cleanEmail && repeatGuardRef.current.ignoreCodes.length > 0
+        ? repeatGuardRef.current.ignoreCodes[repeatGuardRef.current.ignoreCodes.length - 1]
         : undefined);
 
     if (repeatGuardRef.current && repeatGuardRef.current.email !== cleanEmail) {
@@ -388,7 +422,7 @@ export default function SoporteCodigosPage() {
       repeatGuardRef.current = appendCodeToRepeatGuard(
         repeatGuardRef.current,
         cleanEmail,
-        result?.actionType || selectedAction,
+        result?.actionType || activeAction,
         previousVisibleCode,
         0
       );
@@ -424,7 +458,7 @@ export default function SoporteCodigosPage() {
         const queryParams = new URLSearchParams({
           email: cleanEmail,
           service: "netflix",
-          actionType: selectedAction,
+          actionType: activeAction,
           auth: sessionToken,
           t: String(Date.now())
         });
@@ -432,7 +466,7 @@ export default function SoporteCodigosPage() {
           queryParams,
           repeatGuardRef.current,
           cleanEmail,
-          selectedAction,
+          activeAction,
           previousVisibleCode
         );
 
@@ -468,7 +502,7 @@ export default function SoporteCodigosPage() {
           repeatGuardRef.current = appendCodeToRepeatGuard(
             repeatGuardRef.current,
             cleanEmail,
-            data.actionType || selectedAction,
+            data.actionType || activeAction,
             finalCode,
             msgTs
           );
@@ -476,8 +510,9 @@ export default function SoporteCodigosPage() {
             success: true,
             code: finalCode,
             email: cleanEmail,
-            actionType: data.actionType || selectedAction,
-            isLink: isUrl
+            actionType: data.actionType || activeAction,
+            isLink: isUrl,
+            receivedAt: data.receivedAt || data.timestamp || new Date().toISOString()
           });
           setIsSearching(false);
           if (pollingRef.current) {
@@ -492,7 +527,9 @@ export default function SoporteCodigosPage() {
           setResult({
             success: false,
             email: cleanEmail,
-            message: data?.error || data?.message || "Sesión expirada o no autorizada. Por favor vuelve a iniciar sesión."
+            errorType: "auth",
+            priorCode: preservedPriorCode,
+            message: data?.error || data?.message || "Tu sesión expiró o no está autorizada. Vuelve a iniciar sesión."
           });
           setIsSearching(false);
           if (pollingRef.current) {
@@ -502,12 +539,14 @@ export default function SoporteCodigosPage() {
           return "done";
         }
 
-        // Si hay un error explícito del backend (límite de tasa, etc.)
-        if (res.status === 429 || (data && !data.success && data.error)) {
+        // Si hay error de tasa o falla explícita del servidor
+        if (res.status === 429 || !res.ok || (data && !data.success && data.error)) {
           setResult({
             success: false,
             email: cleanEmail,
-            message: data?.error || data?.message || "Error al consultar el código. Intenta de nuevo."
+            errorType: res.status === 429 ? "rate_limit" : "network",
+            priorCode: preservedPriorCode,
+            message: data?.error || data?.message || "No se pudo completar la consulta en el servidor. Intenta nuevamente."
           });
           setIsSearching(false);
           if (pollingRef.current) {
@@ -520,6 +559,19 @@ export default function SoporteCodigosPage() {
         if (err?.name === "AbortError" || searchIdRef.current !== mySearchId) {
           return "aborted";
         }
+        setResult({
+          success: false,
+          email: cleanEmail,
+          errorType: "network",
+          priorCode: preservedPriorCode,
+          message: "Error de conexión al consultar el servidor. Revisa tu internet e intenta nuevamente."
+        });
+        setIsSearching(false);
+        if (pollingRef.current) {
+          clearInterval(pollingRef.current);
+          pollingRef.current = null;
+        }
+        return "done";
       } finally {
         inFlightRef.current = false;
       }
@@ -556,9 +608,11 @@ export default function SoporteCodigosPage() {
           setResult({
             success: false,
             email: cleanEmail,
+            errorType: "timeout",
+            priorCode: preservedPriorCode,
             message: waitingForNewCode
-              ? `Aún no se detecta un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo código en Netflix y pulsa "Volver a intentar".`
-              : `Aún no se ha detectado el correo de Netflix para '${cleanEmail}'. Ve a tu pantalla de Netflix, presiona la opción para enviar el código/enlace y vuelve a buscar en unos segundos.`
+              ? `Aún no detectamos un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo envío en Netflix y pulsa "Volver a intentar".`
+              : `No encontramos todavía el correo de Netflix para '${cleanEmail}'. Revisa los puntos de abajo o prueba con Detección Automática.`
           });
         }
       }
@@ -570,10 +624,12 @@ export default function SoporteCodigosPage() {
     setIsSearching(false);
   };
 
-  const handleCopyCode = (textToCopy: string) => {
-    navigator.clipboard.writeText(textToCopy);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+  const handleCopyCode = async (textToCopy: string) => {
+    const ok = await copyToClipboard(textToCopy);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }
   };
 
   const getActionTitle = (type?: string) => {
@@ -597,8 +653,8 @@ export default function SoporteCodigosPage() {
 
   if (loadingInitialSession) {
     return (
-      <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-slate-700 border-t-rose-500 rounded-full animate-spin" />
+      <div role="status" aria-label="Cargando sesión" className="min-h-screen bg-[#060607] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-white/15 border-t-emerald-400 rounded-full animate-spin" />
       </div>
     );
   }
@@ -652,7 +708,8 @@ export default function SoporteCodigosPage() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="p-2 rounded-full bg-white/[0.05] hover:bg-rose-950/50 text-zinc-400 hover:text-rose-300 border border-white/10 transition cursor-pointer"
+                  aria-label="Cerrar sesión"
+                  className="p-2 rounded-full bg-white/[0.05] hover:bg-rose-950/50 text-zinc-300 hover:text-rose-300 border border-white/10 transition cursor-pointer"
                   title="Cerrar Sesión"
                 >
                   <LogOut className="w-4 h-4" />
@@ -685,15 +742,17 @@ export default function SoporteCodigosPage() {
                 Terminal de Códigos
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
-                Ingresa con tu cuenta autorizada para solicitar códigos de inicio, confirmación o enlaces de Netflix.
+                Acceso exclusivo para Revendedores y Administradores. Usa tus credenciales de HogarPro (no las de Netflix).
               </p>
             </div>
 
             <div className="rounded-3xl bg-[#0D0D10]/95 border border-white/[0.12] p-5 sm:p-7 shadow-2xl backdrop-blur-xl">
               {/* Selector de Rol Pill */}
-              <div className="grid grid-cols-2 p-1 bg-[#060607] border border-white/10 rounded-full mb-5">
+              <div role="tablist" aria-label="Tipo de usuario" className="grid grid-cols-2 p-1 bg-[#060607] border border-white/10 rounded-full mb-5">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={loginRole === "seller"}
                   onClick={() => {
                     setLoginRole("seller");
                     setLoginError(null);
@@ -709,6 +768,8 @@ export default function SoporteCodigosPage() {
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={loginRole === "admin"}
                   onClick={() => {
                     setLoginRole("admin");
                     setLoginError(null);
@@ -725,7 +786,7 @@ export default function SoporteCodigosPage() {
               </div>
 
               {loginError && (
-                <div className="mb-4 p-3 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
+                <div role="alert" className="mb-4 p-3 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                   <span className="leading-snug">{loginError}</span>
                 </div>
@@ -733,44 +794,51 @@ export default function SoporteCodigosPage() {
 
               <form onSubmit={handleInPageLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    {loginRole === "seller" ? "Usuario o Correo" : "Correo de Administrador"}
+                  <label htmlFor="terminal-login-id" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    {loginRole === "seller" ? "Usuario o Correo de HogarPro" : "Correo de Administrador"}
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">
                       {loginRole === "seller" ? <User className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
                     </div>
                     <input
+                      id="terminal-login-id"
                       type={loginRole === "admin" ? "email" : "text"}
+                      autoComplete="username"
                       required
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder={loginRole === "seller" ? "usuario o usuario@hogarpro.com" : "admin@hogarpro.com"}
-                      className="w-full shp-input pl-10 pr-3.5 py-2.5 text-sm placeholder-zinc-500 font-sans"
+                      placeholder={loginRole === "seller" ? "ej: carlos o carlos@hogarpro.com" : "admin@hogarpro.com"}
+                      className="w-full shp-input pl-10 pr-3.5 py-2.5 text-sm placeholder-zinc-400 font-sans"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Contraseña
+                  <label htmlFor="terminal-login-pass" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Contraseña de HogarPro
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
+                      id="terminal-login-pass"
                       type={showLoginPassword ? "text" : "password"}
+                      autoComplete="current-password"
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••••••"
-                      className="w-full shp-input pl-10 pr-10 py-2.5 text-sm placeholder-zinc-500"
+                      className="w-full shp-input pl-10 pr-10 py-2.5 text-sm placeholder-zinc-400"
                     />
                     <button
                       type="button"
                       onClick={() => setShowLoginPassword(!showLoginPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white p-1 cursor-pointer"
+                      aria-label={showLoginPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                      aria-pressed={showLoginPassword}
+                      title={showLoginPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1.5 cursor-pointer"
                     >
                       {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -793,10 +861,11 @@ export default function SoporteCodigosPage() {
                 </button>
               </form>
 
-              <div className="mt-5 pt-4 border-t border-white/[0.08] text-center">
-                <span className="text-[11px] text-zinc-500">
-                  Canal seguro • Las solicitudes se auditan contra tu inventario autorizado
-                </span>
+              <div className="mt-5 pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                <span>Canal privado HogarPro</span>
+                <Link href="/" className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4">
+                  ¿Nuevo revendedor? Regístrate
+                </Link>
               </div>
             </div>
           </div>
@@ -814,7 +883,7 @@ export default function SoporteCodigosPage() {
                 Consulta de Códigos Netflix
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400 max-w-lg mx-auto mt-2 leading-relaxed">
-                Extracción minimalista de códigos de inicio, confirmación y enlaces en tiempo real.
+                Elige qué te pide la pantalla de Netflix e ingresa el correo de esa cuenta para obtener el código o enlace al instante.
               </p>
             </div>
 
@@ -823,21 +892,23 @@ export default function SoporteCodigosPage() {
               {/* SELECTOR DE ACCIÓN */}
               <div className="mb-6">
                 <div className="flex items-center justify-between mb-3">
-                  <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
-                    Tipo de Solicitud
-                  </label>
-                  <span className="text-[11px] text-zinc-500">
+                  <span id="action-selector-label" className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                    1. ¿Qué te pide Netflix?
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
                     Elige una opción
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div role="radiogroup" aria-labelledby="action-selector-label" className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {ACTION_OPTIONS.map((opt) => {
                     const isSelected = selectedAction === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        role="radio"
+                        aria-checked={isSelected}
                         onClick={() => {
                           cancelActiveSearch();
                           setIsSearching(false);
@@ -847,7 +918,7 @@ export default function SoporteCodigosPage() {
                           setSelectedAction(opt.id);
                           setResult(null);
                         }}
-                        className={`p-3 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-2 cursor-pointer min-h-[86px] sm:min-h-[96px] ${
+                        className={`p-3 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-2 cursor-pointer min-h-[92px] sm:min-h-[100px] ${
                           isSelected 
                             ? "bg-white/[0.09] border-white/60 text-white shadow-sm ring-1 ring-white/25" 
                             : "bg-[#08080A] border-white/[0.08] text-zinc-400 hover:border-white/25 hover:bg-white/[0.04]"
@@ -858,16 +929,16 @@ export default function SoporteCodigosPage() {
                             {opt.icon}
                           </span>
                           <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
-                            isSelected ? "bg-emerald-400/15 text-emerald-300 border border-emerald-400/25" : "bg-white/[0.05] text-zinc-400"
+                            isSelected ? "bg-emerald-400/15 text-emerald-300 border border-emerald-400/25" : "bg-white/[0.05] text-zinc-300"
                           }`}>
                             {opt.badge}
                           </span>
                         </div>
                         <div className="min-w-0">
-                          <div className={`text-xs font-semibold tracking-tight truncate ${isSelected ? "text-white" : "text-zinc-200"}`}>
+                          <div className={`text-xs font-semibold tracking-tight leading-snug ${isSelected ? "text-white" : "text-zinc-200"}`}>
                             {opt.label}
                           </div>
-                          <div className="text-[10px] text-zinc-500 mt-0.5 leading-tight truncate">
+                          <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
                             {opt.subtitle}
                           </div>
                         </div>
@@ -875,32 +946,50 @@ export default function SoporteCodigosPage() {
                     );
                   })}
                 </div>
+
+                {/* Explicación contextual de la opción elegida */}
+                {(() => {
+                  const activeOpt = ACTION_OPTIONS.find((o) => o.id === selectedAction);
+                  if (!activeOpt) return null;
+                  return (
+                    <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-[#070709] border border-white/[0.08] flex items-start gap-2 text-xs text-zinc-300 leading-relaxed">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="text-white">{activeOpt.label}:</strong> {activeOpt.helperTip}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* FORMULARIO DE BÚSQUEDA */}
               <form onSubmit={handleSearch} noValidate className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
-                      Correo de la Cuenta Netflix
+                    <label htmlFor="soporte-netflix-email" className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                      2. Correo de la Cuenta Netflix
                     </label>
-                    <span className="text-[10px] text-zinc-500">
-                      Lectura directa en vivo
+                    <span className="text-[11px] text-zinc-400">
+                      {assignedAccounts.length > 0 ? `${assignedAccounts.length} en tu inventario` : "Lectura directa en vivo"}
                     </span>
                   </div>
 
-                  <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none z-10">
+                  <div className="relative" ref={suggestionsBoxRef}>
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none z-10">
                       <Mail className="w-4 h-4" />
                     </div>
                     <input
+                      id="soporte-netflix-email"
                       type="text"
                       inputMode="email"
                       autoComplete="off"
                       spellCheck={false}
                       required
-                      placeholder="Escribe el correo de tu cuenta (ej: micuenta@gmail.com)"
+                      placeholder="Escribe o elige el correo de Netflix (ej: cuenta@gmail.com)"
                       value={email}
+                      onFocus={() => {
+                        filterAccountSuggestions(email);
+                      }}
                       onChange={(e) => handleEmailChange(e.target.value)}
                       onBlur={() => {
                         setEmail(prev => cleanAccountEmail(prev));
@@ -910,32 +999,50 @@ export default function SoporteCodigosPage() {
                           setShowSuggestions(false);
                         }
                       }}
-                      className="w-full shp-input pl-10 pr-4 py-3 text-xs sm:text-sm placeholder-zinc-500 font-mono"
+                      className="w-full shp-input pl-10 pr-10 py-3 text-xs sm:text-sm placeholder-zinc-400 font-mono"
                     />
+                    {email && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleEmailChange("");
+                        }}
+                        aria-label="Borrar correo escrito"
+                        title="Borrar correo"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer z-10"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
 
                     {/* DROPDOWN DE SUGERENCIAS DE CUENTAS ASIGNADAS */}
                     {showSuggestions && suggestions.length > 0 && (
                       <div
-                        ref={suggestionsBoxRef}
+                        role="listbox"
+                        aria-label="Cuentas sugeridas de tu inventario"
                         className="absolute left-0 right-0 top-full mt-2 z-30 bg-[#0D0D10]/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-xl animate-in fade-in slide-in-from-top-1 duration-150"
                       >
-                        <div className="px-3.5 py-2 bg-[#08080A] border-b border-white/10 flex items-center justify-between text-[11px] text-zinc-400">
+                        <div className="px-3.5 py-2 bg-[#08080A] border-b border-white/10 flex items-center justify-between text-[11px] text-zinc-300">
                           <span className="flex items-center gap-1.5 font-medium text-emerald-400">
                             <Sparkles className="w-3 h-3" />
-                            <span>Cuentas sugeridas de tu inventario:</span>
+                            <span>Cuentas sugeridas:</span>
                           </span>
-                          <span className="text-[10px] text-zinc-500 font-mono">
-                            {suggestions.length} {suggestions.length === 1 ? "cuenta" : "cuentas"}
+                          <span className="text-[11px] text-zinc-400 font-mono">
+                            {totalSuggestionMatches > suggestions.length
+                              ? `Mostrando ${suggestions.length} de ${totalSuggestionMatches}`
+                              : `${suggestions.length} ${suggestions.length === 1 ? "cuenta" : "cuentas"}`}
                           </span>
                         </div>
 
-                        <div className="max-h-60 overflow-y-auto divide-y divide-white/[0.06]">
+                        <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.06]">
                           {suggestions.map((acc) => {
                             const clean = cleanAccountEmail(acc.email);
                             return (
                               <button
                                 key={acc.id}
                                 type="button"
+                                role="option"
+                                aria-selected={cleanAccountEmail(email) === clean}
                                 onClick={() => handleSelectSuggestion(acc)}
                                 className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.05] flex items-center justify-between gap-3 transition cursor-pointer group"
                               >
@@ -943,7 +1050,7 @@ export default function SoporteCodigosPage() {
                                   <div className="text-xs font-mono font-medium text-zinc-200 group-hover:text-white transition truncate">
                                     {clean}
                                   </div>
-                                  <div className="text-[10px] text-zinc-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <div className="text-[11px] text-zinc-400 flex items-center gap-2 mt-0.5 flex-wrap">
                                     <span>{acc.platform || (acc as any).service || "Netflix"}</span>
                                     <span>•</span>
                                     <span>{acc.country || "Global"}</span>
@@ -956,17 +1063,25 @@ export default function SoporteCodigosPage() {
                                       const isPerScreen = sellerScreens.length > 0 && !accStats.isFullSellerAccount;
                                       return (
                                         <>
-                                          <span>•</span>
-                                          <span>Perfiles: {accStats.occupiedCount}/{accStats.total}</span>
+                                          {isAdmin && (
+                                            <>
+                                              <span>•</span>
+                                              <span>Ocupación: {accStats.occupiedCount}/{accStats.total}</span>
+                                            </>
+                                          )}
                                           {isPerScreen ? (
                                             <span className="px-2 py-0.5 rounded-full bg-indigo-950/70 text-indigo-300 border border-indigo-500/40 font-semibold">
                                               {sellerScreens.length === 1
-                                                ? `Perfil #${sellerScreens[0].screenNumber}`
-                                                : `Perfiles ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
+                                                ? `Tu acceso: Perfil #${sellerScreens[0].screenNumber}`
+                                                : `Tus perfiles: ${sellerScreens.map(s => `#${s.screenNumber}`).join(", ")}`}
                                             </span>
                                           ) : accStats.isFullSellerAccount ? (
                                             <span className="px-2 py-0.5 rounded-full bg-emerald-400/10 text-emerald-300 border border-emerald-400/25 font-semibold">
-                                              Cuenta
+                                              Cuenta completa
+                                            </span>
+                                          ) : isAdmin && accStats.occupiedCount > 0 ? (
+                                            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 border border-white/10 font-medium">
+                                              Parcial
                                             </span>
                                           ) : null}
                                         </>
@@ -975,8 +1090,8 @@ export default function SoporteCodigosPage() {
                                   </div>
                                 </div>
 
-                                <span className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] text-zinc-300 border border-white/10 group-hover:bg-white group-hover:text-black transition shrink-0">
-                                  Usar cuenta
+                                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.06] text-zinc-200 border border-white/10 group-hover:bg-white group-hover:text-black transition shrink-0">
+                                  Usar
                                 </span>
                               </button>
                             );
@@ -988,34 +1103,38 @@ export default function SoporteCodigosPage() {
 
                   {/* Chips para autocompletar dominio rápido */}
                   <div className="flex items-center gap-1.5 flex-wrap mt-2.5">
-                    <span className="text-[10px] sm:text-[11px] text-zinc-500 font-medium">Autocompletar:</span>
-                    {["@gmail.com", "@hotmail.com", "@outlook.com"].map((dom) => (
-                      <button
-                        key={dom}
-                        type="button"
-                        onClick={() => {
-                          const atIndex = email.indexOf("@");
-                          const prefix = atIndex !== -1 ? email.substring(0, atIndex) : email;
-                          if (prefix.trim()) {
-                            cancelActiveSearch();
-                            setIsSearching(false);
-                            setResult(null);
-                            const nextEmail = `${prefix.trim()}${dom}`;
-                            if (cleanAccountEmail(nextEmail) !== repeatGuardRef.current?.email) {
-                              repeatGuardRef.current = null;
+                    <span className="text-[11px] text-zinc-400 font-medium">Dominio rápido:</span>
+                    {["@gmail.com", "@hotmail.com", "@outlook.com"].map((dom) => {
+                      const hasPrefix = Boolean((email.includes("@") ? email.split("@")[0] : email).trim());
+                      return (
+                        <button
+                          key={dom}
+                          type="button"
+                          disabled={!hasPrefix}
+                          onClick={() => {
+                            const atIndex = email.indexOf("@");
+                            const prefix = atIndex !== -1 ? email.substring(0, atIndex) : email;
+                            if (prefix.trim()) {
+                              cancelActiveSearch();
+                              setIsSearching(false);
+                              setResult(null);
+                              const nextEmail = `${prefix.trim()}${dom}`;
+                              if (cleanAccountEmail(nextEmail) !== repeatGuardRef.current?.email) {
+                                repeatGuardRef.current = null;
+                              }
+                              setEmail(nextEmail);
                             }
-                            setEmail(nextEmail);
-                          }
-                        }}
-                        className="text-[10px] sm:text-[11px] px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer"
-                      >
-                        {dom}
-                      </button>
-                    ))}
+                          }}
+                          className="text-[11px] px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.1] disabled:opacity-40 disabled:cursor-not-allowed text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer"
+                        >
+                          {dom}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <p className="text-[11px] text-zinc-500 mt-2 leading-relaxed">
-                    El sistema buscará el correo más reciente de Netflix correspondiente a esta cuenta y mostrará el código al instante.
+                  <p className="text-[11px] text-zinc-400 mt-2 leading-relaxed">
+                    Primero presiona la opción en Netflix (TV o celular) para que envíen el correo; luego pulsa Buscar Código.
                   </p>
                 </div>
 
@@ -1025,18 +1144,20 @@ export default function SoporteCodigosPage() {
                       <button
                         type="button"
                         disabled
-                        className="flex-1 py-3 px-5 rounded-full bg-white/80 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-wait"
+                        className="flex-1 py-3 px-5 rounded-full bg-white/85 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-wait"
                       >
                         <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                        <span className="truncate">Buscando en Netflix... ({secondsElapsed}s)</span>
+                        <span className="truncate">Consultando ({secondsElapsed}s / ~36s)...</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleCancelSearch}
-                        className="py-3 px-4 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-300 font-medium text-xs border border-white/10 transition shrink-0 cursor-pointer"
+                        aria-label="Cancelar búsqueda en curso"
+                        className="py-3 px-4 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-200 font-medium text-xs border border-white/15 transition shrink-0 cursor-pointer flex items-center gap-1.5"
                         title="Cancelar consulta"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-3.5 h-3.5" />
+                        <span>Cancelar</span>
                       </button>
                     </div>
                   ) : (
@@ -1053,24 +1174,30 @@ export default function SoporteCodigosPage() {
               </form>
 
               {/* ESTADO EN VIVO DURANTE LA BÚSQUEDA */}
-              {isSearching && (
-                <div className="mt-6 p-5 rounded-2xl bg-[#070709] border border-white/10 text-center animate-in fade-in duration-200">
-                  <div className="w-8 h-8 rounded-full border-2 border-white/15 border-t-emerald-400 animate-spin mx-auto mb-2.5" />
-                  <p className="text-xs sm:text-sm font-semibold text-white">
-                    Consultando correo entrante de Netflix
-                  </p>
-                  <p className="text-xs font-mono text-zinc-400 mt-0.5 break-all">
-                    {email}
-                  </p>
-                  <p className="text-xs text-emerald-400 mt-2">
-                    Esperando emisión ({secondsElapsed} seg)...
-                  </p>
-                </div>
-              )}
+              <div aria-live="polite">
+                {isSearching && (
+                  <div className="mt-6 p-5 rounded-2xl bg-[#070709] border border-white/10 text-center animate-in fade-in duration-200">
+                    <div className="w-8 h-8 rounded-full border-2 border-white/15 border-t-emerald-400 animate-spin mx-auto mb-2.5" />
+                    <p className="text-xs sm:text-sm font-semibold text-white">
+                      Buscando: {getActionTitle(selectedAction)}
+                    </p>
+                    <p className="text-xs font-mono text-zinc-300 mt-0.5 break-all">
+                      {email}
+                    </p>
+                    <p className="text-xs text-emerald-400 mt-2">
+                      Esperando llegada del correo ({secondsElapsed} seg)...
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      Netflix puede demorar entre 15 y 90 s en entregar correos nuevos.
+                    </p>
+                  </div>
+                )}
+              </div>
 
               {/* RESULTADO DE LA BÚSQUEDA */}
-              {result && !isSearching && (
-                <div className="mt-6 animate-in fade-in duration-200">
+              <div aria-live="polite">
+                {result && !isSearching && (
+                  <div className="mt-6 animate-in fade-in duration-200">
                   {result.success && result.code ? (
                     result.isLink ? (
                       /* RESULTADO: ENLACE OFICIAL */
@@ -1080,18 +1207,30 @@ export default function SoporteCodigosPage() {
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>¡Enlace Encontrado!</span>
                           </div>
-                          {result.email && (
-                            <span className="text-[10px] font-mono text-zinc-400 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10 truncate max-w-full">
-                              {result.email}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {result.email && (
+                              <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10 truncate max-w-full">
+                                {result.email}
+                              </span>
+                            )}
+                            {result.receivedAt && (
+                              <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {new Date(result.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <h3 className="text-base font-bold text-white mb-1">
                           {getActionTitle(result.actionType)}
                         </h3>
-                        <p className="text-xs text-zinc-400 mb-4">
-                          Haz clic a continuación para abrir Netflix y confirmar tu dispositivo de inmediato:
+                        <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
+                          {result.actionType === "reset_password"
+                            ? "Haz clic a continuación para abrir el formulario seguro de Netflix y establecer la nueva contraseña."
+                            : result.actionType === "acceso_temporal"
+                            ? "Haz clic a continuación para aprobar el acceso temporal ('Estoy de viaje') sin alterar el hogar principal."
+                            : "Haz clic a continuación para abrir Netflix y confirmar tu dispositivo de inmediato:"}
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
@@ -1129,11 +1268,11 @@ export default function SoporteCodigosPage() {
                         </div>
 
                         <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-[11px] text-zinc-500">¿Necesitas un enlace nuevo?</span>
+                          <span className="text-[11px] text-zinc-400">¿Necesitas un enlace nuevo?</span>
                           <button
                             type="button"
                             onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
-                            className="shp-pill-secondary px-3 py-1.5 text-[11px] cursor-pointer"
+                            className="shp-pill-secondary px-3 py-1.5 text-xs cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
                             <span>Buscar nuevo enlace</span>
@@ -1147,13 +1286,19 @@ export default function SoporteCodigosPage() {
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           <span>{getActionTitle(result.actionType)}</span>
                         </div>
-                        {result.email && (
-                          <div className="mb-2.5">
-                            <span className="text-[10px] font-mono text-zinc-400 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
+                        <div className="flex flex-wrap items-center justify-center gap-2 mb-2.5">
+                          {result.email && (
+                            <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
                               {result.email}
                             </span>
-                          </div>
-                        )}
+                          )}
+                          {result.receivedAt && (
+                            <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {new Date(result.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          )}
+                        </div>
 
                         <p className="text-xs text-zinc-400 mb-3">
                           Ingresa estos dígitos en la pantalla de Netflix:
@@ -1194,35 +1339,93 @@ export default function SoporteCodigosPage() {
                           </button>
                         </div>
 
-                        <p className="text-[11px] text-zinc-500 mt-4">
-                          Válido por aprox. 15 minutos. Si expiró, vuelve a solicitarlo en tu pantalla.
+                        <p className="text-[11px] text-zinc-400 mt-4">
+                          Válido por aprox. 15 minutos. Si ya expiró, pide otro en tu pantalla y presiona &quot;Buscar el más reciente&quot;.
                         </p>
                       </div>
                     )
                   ) : (
-                    /* RESULTADO: NO ENCONTRADO O TIMEOUT */
-                    <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-3">
-                      <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                    /* RESULTADO: NO ENCONTRADO, ERROR O TIMEOUT */
+                    <div
+                      role="alert"
+                      className={`p-4 sm:p-5 rounded-2xl border text-xs flex items-start gap-3 ${
+                        result.errorType === "auth" || result.errorType === "network"
+                          ? "bg-rose-950/30 border-rose-500/35 text-rose-100"
+                          : "bg-amber-950/20 border-amber-500/30 text-amber-100"
+                      }`}
+                    >
+                      <AlertCircle
+                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                          result.errorType === "auth" || result.errorType === "network" ? "text-rose-400" : "text-amber-400"
+                        }`}
+                      />
                       <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-amber-300 uppercase tracking-wider text-[11px] mb-1">
-                          Aviso de Consulta
+                        <div className="font-semibold uppercase tracking-wider text-[11px] mb-1 text-white">
+                          {result.errorType === "auth"
+                            ? "Sesión Expirada"
+                            : result.errorType === "network"
+                            ? "Error de Conexión"
+                            : "No Encontrado Todavía"}
                         </div>
-                        <p className="text-zinc-300 leading-relaxed font-sans mb-3 text-xs">
+                        <p className="text-zinc-200 leading-relaxed font-sans mb-3 text-xs">
                           {result.message}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => handleSearch()}
-                          className="px-3.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                          <span>Volver a intentar</span>
-                        </button>
+
+                        {result.errorType === "timeout" && (
+                          <ul className="text-[11px] text-zinc-300 space-y-1 mb-3 list-disc list-inside">
+                            <li>Confirma que ya pulsaste &quot;Enviar código / enlace&quot; dentro de Netflix.</li>
+                            <li>Revisa que el correo esté exacto (incluyendo alias <span className="font-mono">+tag</span> si aplica).</li>
+                            <li>Si Netflix envió otro tipo de mensaje, prueba con Detección Automática.</li>
+                          </ul>
+                        )}
+
+                        {result.priorCode && (
+                          <div className="mb-3 px-3 py-2 rounded-xl bg-black/30 border border-white/10 text-[11px] text-zinc-300 flex flex-wrap items-center justify-between gap-2">
+                            <span>Último resultado previo encontrado:</span>
+                            <span className="font-mono text-white font-semibold truncate max-w-[220px]">
+                              {result.priorCode}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {result.errorType === "auth" ? (
+                            <button
+                              type="button"
+                              onClick={handleLogout}
+                              className="shp-pill-primary px-4 py-1.5 text-xs cursor-pointer"
+                            >
+                              Volver a Iniciar Sesión
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleSearch()}
+                                className="px-3.5 py-2 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>Volver a intentar</span>
+                              </button>
+                              {selectedAction !== "auto" && result.errorType === "timeout" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSearch(undefined, { overrideAction: "auto" })}
+                                  className="px-3.5 py-2 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-emerald-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Probar con Detección Automática</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               )}
+              </div>
             </div>
 
             <CodigoHelpGuide className="mt-6 sm:mt-8" />
@@ -1231,7 +1434,7 @@ export default function SoporteCodigosPage() {
       </main>
 
       {/* FOOTER */}
-      <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607] py-5 px-4 text-center text-xs text-zinc-500">
+      <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607] py-5 px-4 text-center text-xs text-zinc-400">
         <p>© {new Date().getFullYear()} HogarPro Cloud. Terminal de Asistencia Técnica.</p>
       </footer>
     </div>
