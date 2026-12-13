@@ -61,10 +61,10 @@ export default function AdminLoginPage() {
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Inicio</span>
         </Link>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300 text-xs font-medium">
+        <span className="inline-flex items-center gap-1.5 text-zinc-400 text-xs font-medium">
           <Shield className="w-3.5 h-3.5 text-emerald-400" />
           <span>Administración</span>
-        </div>
+        </span>
       </header>
 
       <main className="relative z-10 w-full max-w-md mx-auto my-auto py-8 shp-animate-in">

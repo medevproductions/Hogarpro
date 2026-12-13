@@ -369,10 +369,10 @@ export default function CodePortalClient({
             <div className="w-14 h-14 rounded-2xl bg-white text-black flex items-center justify-center mx-auto mb-4 shadow-sm">
               <Lock className="w-6 h-6" />
             </div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 bg-emerald-400/10 border border-emerald-400/25 px-3 py-1 rounded-full">
+            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
               Acceso Exclusivo Staff / Revendedores
-            </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-white mt-4">{title}</h1>
+            </p>
+            <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">{title}</h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-2 leading-relaxed max-w-md mx-auto">
               Para proteger las cuentas de streaming, solo revendedores y administradores pueden consultar códigos directamente.{" "}
               <strong className="text-zinc-200 font-medium">Si eres cliente final, pídele el código a tu revendedor.</strong>
@@ -411,7 +411,7 @@ export default function CodePortalClient({
             <div className="bg-[#0D0D10]/95 border border-white/[0.12] rounded-3xl p-5 sm:p-8 shadow-2xl backdrop-blur-xl">
               {/* Header of Action */}
               <div className="text-center mb-6">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-zinc-200 text-xs font-medium mb-3">
+                <div className="inline-flex items-center gap-1.5 text-zinc-300 text-xs font-medium mb-2">
                   {icon}
                   <span>
                     {badge} • {isAdmin ? "Administrador" : `Revendedor: ${currentUser.name}`}
@@ -425,10 +425,9 @@ export default function CodePortalClient({
 
               <form onSubmit={handleRequestCode} noValidate className="space-y-4">
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#070709] border border-white/[0.08] text-xs">
-                  <span className="text-zinc-400">Servicio activo</span>
-                  <span className="inline-flex items-center gap-2 font-semibold text-white">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    Netflix (Lectura en vivo)
+                  <span className="text-zinc-400">Servicio</span>
+                  <span className="font-semibold text-white">
+                    Netflix
                   </span>
                 </div>
 

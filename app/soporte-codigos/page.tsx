@@ -2,16 +2,16 @@
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
-import { 
-  Tv, 
-  Mail, 
-  Search, 
-  Copy, 
-  Check, 
-  RefreshCw, 
-  ExternalLink, 
-  AlertCircle, 
-  CheckCircle2, 
+import {
+  Tv,
+  Mail,
+  Search,
+  Copy,
+  Check,
+  RefreshCw,
+  ExternalLink,
+  AlertCircle,
+  CheckCircle2,
   Home,
   Plane,
   ShieldCheck,
@@ -29,12 +29,12 @@ import {
   X
 } from "lucide-react";
 import CodigoHelpGuide from "@/components/soporte/CodigoHelpGuide";
-import { 
-  getCurrentUser, 
-  setCurrentUser, 
-  getStoredAccounts, 
+import {
+  getCurrentUser,
+  setCurrentUser,
+  getStoredAccounts,
   getSessionToken,
-  SystemUser, 
+  SystemUser,
   StoredStreamingAccount,
   syncAccountsFromCloud,
   syncUsersFromCloud,
@@ -403,9 +403,9 @@ export default function SoporteCodigosPage() {
     const previousVisibleCode =
       options?.ignoreCode ??
       (result?.success &&
-      result?.code &&
-      cleanAccountEmail(result.email || "") === cleanEmail &&
-      (!result.actionType || result.actionType === activeAction || activeAction === "auto")
+        result?.code &&
+        cleanAccountEmail(result.email || "") === cleanEmail &&
+        (!result.actionType || result.actionType === activeAction || activeAction === "auto")
         ? result.code
         : undefined);
     const preservedPriorCode =
@@ -681,11 +681,11 @@ export default function SoporteCodigosPage() {
           <div className="flex items-center gap-2 shrink-0">
             {currentUser ? (
               <>
-                <div className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-xs">
+                <div className="hidden md:flex items-center gap-1.5 text-xs">
                   {isAdmin ? (
                     <>
                       <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="text-zinc-200 font-medium">Administrador</span>
+                      <span className="text-zinc-300 font-medium">Administrador</span>
                     </>
                   ) : (
                     <>
@@ -756,11 +756,10 @@ export default function SoporteCodigosPage() {
                     setLoginRole("seller");
                     setLoginError(null);
                   }}
-                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    loginRole === "seller"
-                      ? "bg-white text-black shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
+                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${loginRole === "seller"
+                    ? "bg-white text-black shadow-sm"
+                    : "text-zinc-400 hover:text-white"
+                    }`}
                 >
                   <UserCheck className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Revendedor</span>
@@ -773,11 +772,10 @@ export default function SoporteCodigosPage() {
                     setLoginRole("admin");
                     setLoginError(null);
                   }}
-                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    loginRole === "admin"
-                      ? "bg-white text-black shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
+                  className={`py-2 px-2 text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-all cursor-pointer ${loginRole === "admin"
+                    ? "bg-white text-black shadow-sm"
+                    : "text-zinc-400 hover:text-white"
+                    }`}
                 >
                   <Shield className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Administrador</span>
@@ -874,10 +872,9 @@ export default function SoporteCodigosPage() {
           /* ========================================================================= */
           <div className="shp-animate-in">
             <div className="text-center mb-6 sm:mb-8">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300 text-xs font-medium mb-3">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>{isAdmin ? "Acceso Administrador" : `Revendedor: ${currentUser.name}`}</span>
-              </div>
+              <p className="text-xs font-medium text-emerald-400 mb-2">
+                {isAdmin ? "Acceso Administrador" : `Revendedor: ${currentUser.name}`}
+              </p>
               <h1 className="text-2xl sm:text-4xl font-bold text-white tracking-[-0.03em]">
                 Consulta de Códigos Netflix
               </h1>
@@ -917,19 +914,17 @@ export default function SoporteCodigosPage() {
                           setSelectedAction(opt.id);
                           setResult(null);
                         }}
-                        className={`p-3 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-2 cursor-pointer min-h-[92px] sm:min-h-[100px] ${
-                          isSelected 
-                            ? "bg-white/[0.09] border-white/60 text-white shadow-sm ring-1 ring-white/25" 
-                            : "bg-[#08080A] border-white/[0.08] text-zinc-400 hover:border-white/25 hover:bg-white/[0.04]"
-                        }`}
+                        className={`p-3 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-2 cursor-pointer min-h-[92px] sm:min-h-[100px] ${isSelected
+                          ? "bg-white/[0.09] border-white/60 text-white shadow-sm ring-1 ring-white/25"
+                          : "bg-[#08080A] border-white/[0.08] text-zinc-400 hover:border-white/25 hover:bg-white/[0.04]"
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className={`p-1.5 rounded-xl shrink-0 ${isSelected ? "bg-white text-black" : "bg-white/[0.06] text-zinc-300"}`}>
                             {opt.icon}
                           </span>
-                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
-                            isSelected ? "bg-emerald-400/15 text-emerald-300 border border-emerald-400/25" : "bg-white/[0.05] text-zinc-300"
-                          }`}>
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${isSelected ? "bg-emerald-400/15 text-emerald-300 border border-emerald-400/25" : "bg-white/[0.05] text-zinc-300"
+                            }`}>
                             {opt.badge}
                           </span>
                         </div>
@@ -1197,18 +1192,97 @@ export default function SoporteCodigosPage() {
               <div aria-live="polite">
                 {result && !isSearching && (
                   <div className="mt-6 animate-in fade-in duration-200">
-                  {result.success && result.code ? (
-                    result.isLink ? (
-                      /* RESULTADO: ENLACE OFICIAL */
-                      <div className="p-5 sm:p-6 rounded-2xl bg-[#070709] border border-white/10 shadow-md">
-                        <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
-                          <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium uppercase tracking-wider">
-                            <CheckCircle2 className="w-4 h-4 shrink-0" />
-                            <span>¡Enlace Encontrado!</span>
+                    {result.success && result.code ? (
+                      result.isLink ? (
+                        /* RESULTADO: ENLACE OFICIAL */
+                        <div className="p-5 sm:p-6 rounded-2xl bg-[#070709] border border-white/10 shadow-md">
+                          <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+                            <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium uppercase tracking-wider">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>¡Enlace Encontrado!</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {result.email && (
+                                <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10 truncate max-w-full">
+                                  {result.email}
+                                </span>
+                              )}
+                              {result.receivedAt && (
+                                <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  {new Date(result.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+
+                          <h3 className="text-base font-bold text-white mb-1">
+                            {getActionTitle(result.actionType)}
+                          </h3>
+                          <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
+                            {result.actionType === "reset_password"
+                              ? "Haz clic a continuación para abrir el formulario seguro de Netflix y establecer la nueva contraseña."
+                              : result.actionType === "acceso_temporal"
+                                ? "Haz clic a continuación para aprobar el acceso temporal ('Estoy de viaje') sin alterar el hogar principal."
+                                : "Haz clic a continuación para abrir Netflix y confirmar tu dispositivo de inmediato:"}
+                          </p>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+                            <a
+                              href={result.code}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="shp-pill-primary py-2.5 px-4 text-xs"
+                            >
+                              <ExternalLink className="w-4 h-4 shrink-0" />
+                              <span className="truncate">Abrir Enlace de Netflix</span>
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCode(result.code!)}
+                              className="shp-pill-secondary py-2.5 px-4 text-xs cursor-pointer"
+                            >
+                              {copied ? (
+                                <>
+                                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                                  <span className="text-emerald-400">¡Enlace Copiado!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-4 h-4 shrink-0" />
+                                  <span>Copiar Enlace</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="p-3 rounded-xl bg-[#0D0D10] border border-white/10 text-[11px] text-emerald-300 font-mono break-all select-all">
+                            {result.code}
+                          </div>
+
+                          <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] text-zinc-400">¿Necesitas un enlace nuevo?</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
+                              className="shp-pill-secondary px-3 py-1.5 text-xs cursor-pointer"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>Buscar nuevo enlace</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* RESULTADO: CÓDIGO NUMÉRICO */
+                        <div className="p-5 sm:p-7 rounded-2xl bg-[#070709] border border-white/10 text-center shadow-md">
+                          <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-1.5">
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>{getActionTitle(result.actionType)}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-center gap-2 mb-2.5">
                             {result.email && (
-                              <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10 truncate max-w-full">
+                              <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
                                 {result.email}
                               </span>
                             )}
@@ -1219,211 +1293,130 @@ export default function SoporteCodigosPage() {
                               </span>
                             )}
                           </div>
-                        </div>
 
-                        <h3 className="text-base font-bold text-white mb-1">
-                          {getActionTitle(result.actionType)}
-                        </h3>
-                        <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
-                          {result.actionType === "reset_password"
-                            ? "Haz clic a continuación para abrir el formulario seguro de Netflix y establecer la nueva contraseña."
-                            : result.actionType === "acceso_temporal"
-                            ? "Haz clic a continuación para aprobar el acceso temporal ('Estoy de viaje') sin alterar el hogar principal."
-                            : "Haz clic a continuación para abrir Netflix y confirmar tu dispositivo de inmediato:"}
-                        </p>
+                          <p className="text-xs text-zinc-400 mb-3">
+                            Ingresa estos dígitos en la pantalla de Netflix:
+                          </p>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
-                          <a
-                            href={result.code}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="shp-pill-primary py-2.5 px-4 text-xs"
-                          >
-                            <ExternalLink className="w-4 h-4 shrink-0" />
-                            <span className="truncate">Abrir Enlace de Netflix</span>
-                          </a>
-
-                          <button
-                            type="button"
-                            onClick={() => handleCopyCode(result.code!)}
-                            className="shp-pill-secondary py-2.5 px-4 text-xs cursor-pointer"
-                          >
-                            {copied ? (
-                              <>
-                                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                                <span className="text-emerald-400">¡Enlace Copiado!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-4 h-4 shrink-0" />
-                                <span>Copiar Enlace</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-[#0D0D10] border border-white/10 text-[11px] text-emerald-300 font-mono break-all select-all">
-                          {result.code}
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-[11px] text-zinc-400">¿Necesitas un enlace nuevo?</span>
-                          <button
-                            type="button"
-                            onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
-                            className="shp-pill-secondary px-3 py-1.5 text-xs cursor-pointer"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>Buscar nuevo enlace</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      /* RESULTADO: CÓDIGO NUMÉRICO */
-                      <div className="p-5 sm:p-7 rounded-2xl bg-[#070709] border border-white/10 text-center shadow-md">
-                        <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-medium uppercase tracking-wider mb-1.5">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>{getActionTitle(result.actionType)}</span>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-center gap-2 mb-2.5">
-                          {result.email && (
-                            <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
-                              {result.email}
-                            </span>
-                          )}
-                          {result.receivedAt && (
-                            <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {new Date(result.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                            </span>
-                          )}
-                        </div>
-
-                        <p className="text-xs text-zinc-400 mb-3">
-                          Ingresa estos dígitos en la pantalla de Netflix:
-                        </p>
-
-                        <div className="my-3 py-4 px-7 sm:py-5 sm:px-10 rounded-2xl bg-[#0D0D10] border border-white/10 inline-block max-w-full overflow-hidden">
-                          <span className="text-4xl sm:text-5xl font-bold font-mono tracking-[0.2em] text-white select-all break-all">
-                            {result.code}
-                          </span>
-                        </div>
-
-                        <div className="max-w-xs mx-auto mt-3 space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyCode(result.code!)}
-                            className="w-full py-2.5 px-4 shp-pill-primary text-xs cursor-pointer"
-                          >
-                            {copied ? (
-                              <>
-                                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span className="text-emerald-700 font-semibold">¡Código Copiado!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-4 h-4 shrink-0" />
-                                <span>Copiar Código</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
-                            className="w-full py-2 px-3 shp-pill-secondary text-[11px] cursor-pointer"
-                          >
-                            <RefreshCw className="w-3 h-3 shrink-0" />
-                            <span>¿Pediste otro código? Buscar el más reciente</span>
-                          </button>
-                        </div>
-
-                        <p className="text-[11px] text-zinc-400 mt-4">
-                          Válido por aprox. 15 minutos. Si ya expiró, pide otro en tu pantalla y presiona &quot;Buscar el más reciente&quot;.
-                        </p>
-                      </div>
-                    )
-                  ) : (
-                    /* RESULTADO: NO ENCONTRADO, ERROR O TIMEOUT */
-                    <div
-                      role="alert"
-                      className={`p-4 sm:p-5 rounded-2xl border text-xs flex items-start gap-3 ${
-                        result.errorType === "auth" || result.errorType === "network"
-                          ? "bg-rose-950/30 border-rose-500/35 text-rose-100"
-                          : "bg-amber-950/20 border-amber-500/30 text-amber-100"
-                      }`}
-                    >
-                      <AlertCircle
-                        className={`w-5 h-5 shrink-0 mt-0.5 ${
-                          result.errorType === "auth" || result.errorType === "network" ? "text-rose-400" : "text-amber-400"
-                        }`}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-semibold uppercase tracking-wider text-[11px] mb-1 text-white">
-                          {result.errorType === "auth"
-                            ? "Sesión Expirada"
-                            : result.errorType === "network"
-                            ? "Error de Conexión"
-                            : "No Encontrado Todavía"}
-                        </div>
-                        <p className="text-zinc-200 leading-relaxed font-sans mb-3 text-xs">
-                          {result.message}
-                        </p>
-
-                        {result.errorType === "timeout" && (
-                          <ul className="text-[11px] text-zinc-300 space-y-1 mb-3 list-disc list-inside">
-                            <li>Confirma que ya pulsaste &quot;Enviar código / enlace&quot; dentro de Netflix.</li>
-                            <li>Revisa que el correo esté exacto (incluyendo alias <span className="font-mono">+tag</span> si aplica).</li>
-                            <li>Si Netflix envió otro tipo de mensaje, prueba con &quot;El Más Reciente&quot;.</li>
-                          </ul>
-                        )}
-
-                        {result.priorCode && (
-                          <div className="mb-3 px-3 py-2 rounded-xl bg-black/30 border border-white/10 text-[11px] text-zinc-300 flex flex-wrap items-center justify-between gap-2">
-                            <span>Último resultado previo encontrado:</span>
-                            <span className="font-mono text-white font-semibold truncate max-w-[220px]">
-                              {result.priorCode}
+                          <div className="my-3 py-4 px-7 sm:py-5 sm:px-10 rounded-2xl bg-[#0D0D10] border border-white/10 inline-block max-w-full overflow-hidden">
+                            <span className="text-4xl sm:text-5xl font-bold font-mono tracking-[0.2em] text-white select-all break-all">
+                              {result.code}
                             </span>
                           </div>
-                        )}
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {result.errorType === "auth" ? (
+                          <div className="max-w-xs mx-auto mt-3 space-y-2">
                             <button
                               type="button"
-                              onClick={handleLogout}
-                              className="shp-pill-primary px-4 py-1.5 text-xs cursor-pointer"
+                              onClick={() => handleCopyCode(result.code!)}
+                              className="w-full py-2.5 px-4 shp-pill-primary text-xs cursor-pointer"
                             >
-                              Volver a Iniciar Sesión
+                              {copied ? (
+                                <>
+                                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span className="text-emerald-700 font-semibold">¡Código Copiado!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-4 h-4 shrink-0" />
+                                  <span>Copiar Código</span>
+                                </>
+                              )}
                             </button>
-                          ) : (
-                            <>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSearch(undefined, { ignoreCode: result.code })}
+                              className="w-full py-2 px-3 shp-pill-secondary text-[11px] cursor-pointer"
+                            >
+                              <RefreshCw className="w-3 h-3 shrink-0" />
+                              <span>¿Pediste otro código? Buscar el más reciente</span>
+                            </button>
+                          </div>
+
+                          <p className="text-[11px] text-zinc-400 mt-4">
+                            Válido por aprox. 15 minutos. Si ya expiró, pide otro en tu pantalla y presiona &quot;Buscar el más reciente&quot;.
+                          </p>
+                        </div>
+                      )
+                    ) : (
+                      /* RESULTADO: NO ENCONTRADO, ERROR O TIMEOUT */
+                      <div
+                        role="alert"
+                        className={`p-4 sm:p-5 rounded-2xl border text-xs flex items-start gap-3 ${result.errorType === "auth" || result.errorType === "network"
+                          ? "bg-rose-950/30 border-rose-500/35 text-rose-100"
+                          : "bg-amber-950/20 border-amber-500/30 text-amber-100"
+                          }`}
+                      >
+                        <AlertCircle
+                          className={`w-5 h-5 shrink-0 mt-0.5 ${result.errorType === "auth" || result.errorType === "network" ? "text-rose-400" : "text-amber-400"
+                            }`}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="font-semibold uppercase tracking-wider text-[11px] mb-1 text-white">
+                            {result.errorType === "auth"
+                              ? "Sesión Expirada"
+                              : result.errorType === "network"
+                                ? "Error de Conexión"
+                                : "No Encontrado Todavía"}
+                          </div>
+                          <p className="text-zinc-200 leading-relaxed font-sans mb-3 text-xs">
+                            {result.message}
+                          </p>
+
+                          {result.errorType === "timeout" && (
+                            <ul className="text-[11px] text-zinc-300 space-y-1 mb-3 list-disc list-inside">
+                              <li>Confirma que ya pulsaste &quot;Enviar código / enlace&quot; dentro de Netflix.</li>
+                              <li>Revisa que el correo esté exacto (incluyendo alias <span className="font-mono">+tag</span> si aplica).</li>
+                              <li>Si Netflix envió otro tipo de mensaje, prueba con &quot;El Más Reciente&quot;.</li>
+                            </ul>
+                          )}
+
+                          {result.priorCode && (
+                            <div className="mb-3 px-3 py-2 rounded-xl bg-black/30 border border-white/10 text-[11px] text-zinc-300 flex flex-wrap items-center justify-between gap-2">
+                              <span>Último resultado previo encontrado:</span>
+                              <span className="font-mono text-white font-semibold truncate max-w-[220px]">
+                                {result.priorCode}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {result.errorType === "auth" ? (
                               <button
                                 type="button"
-                                onClick={() => handleSearch()}
-                                className="px-3.5 py-2 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                                onClick={handleLogout}
+                                className="shp-pill-primary px-4 py-1.5 text-xs cursor-pointer"
                               >
-                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                                <span>Volver a intentar</span>
+                                Volver a Iniciar Sesión
                               </button>
-                              {selectedAction !== "auto" && result.errorType === "timeout" && (
+                            ) : (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => handleSearch(undefined, { overrideAction: "auto" })}
-                                  className="px-3.5 py-2 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-emerald-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                                  onClick={() => handleSearch()}
+                                  className="px-3.5 py-2 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                  <Search className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Buscar el Más Reciente</span>
+                                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Volver a intentar</span>
                                 </button>
-                              )}
-                            </>
-                          )}
+                                {selectedAction !== "auto" && result.errorType === "timeout" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSearch(undefined, { overrideAction: "auto" })}
+                                    className="px-3.5 py-2 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-emerald-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Search className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Buscar el Más Reciente</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

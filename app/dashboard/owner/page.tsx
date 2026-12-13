@@ -3216,8 +3216,7 @@ export default function OwnerDashboard() {
               <div className="font-bold text-white text-base tracking-tight leading-none">
                 HogarPro
               </div>
-              <div className="text-[10px] text-emerald-400 font-medium uppercase tracking-wider mt-1 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider mt-1">
                 PANEL ADMIN
               </div>
             </div>
@@ -3595,9 +3594,8 @@ export default function OwnerDashboard() {
               title="Clic para abrir Finanzas e Historial Mes a Mes"
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-bold text-white uppercase tracking-wider flex items-center gap-1.5 truncate">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  <span className="truncate">Ganancia ({stats.periodLabel})</span>
+                <span className="text-[11px] font-bold text-white uppercase tracking-wider truncate">
+                  Ganancia ({stats.periodLabel})
                 </span>
                 <div className="w-8 h-8 rounded-full bg-emerald-400/15 text-emerald-300 flex items-center justify-center border border-emerald-400/30 shrink-0">
                   <DollarSign className="w-4 h-4" />
@@ -6244,20 +6242,20 @@ export default function OwnerDashboard() {
                                   activeSellerObj.phone,
                                   `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\n${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\nVence: ${formatDate(acc.expirationDate)}`
                                 ) && (
-                                  <a
-                                    href={buildWhatsAppUrl(
-                                      activeSellerObj.phone,
-                                      `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\n${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\nVence: ${formatDate(acc.expirationDate)}`
-                                    ) || "#"}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:text-white bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/30 rounded-lg transition inline-flex items-center gap-1"
-                                    title="Enviar datos de acceso por WhatsApp al revendedor"
-                                  >
-                                    <MessageCircle className="w-3 h-3" />
-                                    <span>WhatsApp</span>
-                                  </a>
-                                )}
+                                    <a
+                                      href={buildWhatsAppUrl(
+                                        activeSellerObj.phone,
+                                        `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\n${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\nVence: ${formatDate(acc.expirationDate)}`
+                                      ) || "#"}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:text-white bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/30 rounded-lg transition inline-flex items-center gap-1"
+                                      title="Enviar datos de acceso por WhatsApp al revendedor"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      <span>WhatsApp</span>
+                                    </a>
+                                  )}
 
                                 <button
                                   type="button"
@@ -8309,21 +8307,21 @@ export default function OwnerDashboard() {
                         newSellerPhone,
                         `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\nPortal: /login\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`
                       ) && (
-                        <a
-                          href={
-                            buildWhatsAppUrl(
-                              newSellerPhone,
-                              `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\nPortal: /login\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`
-                            ) || "#"
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold inline-flex items-center gap-1"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
+                          <a
+                            href={
+                              buildWhatsAppUrl(
+                                newSellerPhone,
+                                `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\nPortal: /login\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`
+                              ) || "#"
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
                     </div>
                   </div>
                 )}

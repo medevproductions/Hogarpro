@@ -658,8 +658,7 @@ export default function SellerLiveCodesPage() {
             </div>
             <div>
               <div className="font-bold text-white tracking-tight text-base">HogarPro</div>
-              <div className="text-[10px] text-emerald-400 font-medium uppercase tracking-wider flex items-center gap-1.5 mt-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider mt-0.5">
                 {isOwnerOrAdmin ? "Vista Revendedor" : "Portal Revendedor"}
               </div>
             </div>
