@@ -17,7 +17,6 @@ import {
   ShieldAlert,
   Lock,
   AlertCircle,
-  Sparkles,
   X,
   Clock
 } from "lucide-react";
@@ -52,7 +51,7 @@ interface CodePagePortalProps {
 }
 
 const PORTAL_NAV_LINKS = [
-  { href: "/soporte-codigos", label: "Terminal Completa", match: ["all"] },
+  { href: "/soporte-codigos", label: "Portal Completo", match: ["all"] },
   { href: "/codigo", label: "4 Dígitos", match: ["login_code"] },
   { href: "/confirmar", label: "6 Dígitos", match: ["login_confirm", "verification_code"] },
   { href: "/temporal", label: "Viaje", match: ["temporal", "acceso_temporal"] },
@@ -227,7 +226,7 @@ export default function CodePortalClient({
           "timeout",
           isWaitingNew
             ? `Aún no llega un resultado más reciente para '${cleanEmail}'. Solicita nuevamente en Netflix y pulsa "Volver a intentar".`
-            : `No encontramos un correo reciente de Netflix para '${cleanEmail}'. Verifica haberlo enviado desde tu TV o prueba la Terminal Completa.`
+            : `No encontramos un correo reciente de Netflix para '${cleanEmail}'. Verifica haberlo enviado desde tu TV o prueba el Portal Completo.`
         );
         return;
       }
@@ -350,8 +349,8 @@ export default function CodePortalClient({
               <span>{currentUser ? "Mi Panel" : "Inicio"}</span>
             </Link>
             <Link href="/soporte-codigos" className="hidden sm:inline-flex shp-pill-secondary px-3 py-1.5 text-xs">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Terminal Completa</span>
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Portal Completo</span>
             </Link>
           </div>
           <Link href="/" className="flex items-center gap-2">
@@ -380,7 +379,7 @@ export default function CodePortalClient({
             </p>
             <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
               <Link href="/soporte-codigos" className="w-full sm:w-auto shp-pill-primary px-5 py-2.5 text-xs">
-                Iniciar Sesión en Terminal de Códigos
+                Iniciar Sesión en Soporte de Códigos
               </Link>
               <Link href="/login" className="w-full sm:w-auto shp-pill-secondary px-5 py-2.5 text-xs">
                 Ir a Login General
@@ -569,8 +568,8 @@ export default function CodePortalClient({
                               href={`/soporte-codigos?email=${encodeURIComponent(cleanAccountEmail(email))}&action=auto`}
                               className="px-3.5 py-1.5 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/30 text-emerald-300 text-xs font-medium transition inline-flex items-center gap-1.5"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>Probar Detección Automática</span>
+                              <Search className="w-3.5 h-3.5" />
+                              <span>Buscar el Más Reciente</span>
                             </Link>
                           </>
                         )}
@@ -718,7 +717,7 @@ export default function CodePortalClient({
       </main>
 
       <footer className="relative z-10 py-4 text-center text-xs text-zinc-400 border-t border-white/[0.08]">
-        © {new Date().getFullYear()} HogarPro Cloud • Terminal de Códigos
+        © {new Date().getFullYear()} HogarPro Cloud • Soporte de Códigos
       </footer>
     </div>
   );

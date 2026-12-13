@@ -23,7 +23,6 @@ import {
   X,
   Eye,
   EyeOff,
-  Sparkles,
   ArrowUpDown,
   FileSpreadsheet,
   Upload,
@@ -3356,7 +3355,7 @@ export default function OwnerDashboard() {
               Panel de Administración
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              Control minimalista de finanzas mensuales, cuentas, perfiles y revendedores
+              Control de finanzas mensuales, cuentas, perfiles y revendedores
             </p>
           </div>
 
@@ -3462,78 +3461,78 @@ export default function OwnerDashboard() {
         {/* HUD DE SECCIONES PILL (SWIPE HORIZONTAL EN MÓVIL, TABLET Y PC) */}
         <div className="relative mb-6">
           <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-full bg-[#0D0D10] border border-white/[0.09] overflow-x-auto no-scrollbar shadow-lg pr-8 sm:pr-1.5">
-          <button
-            onClick={() => setActiveTab("resumen")}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "resumen"
-              ? "bg-white text-black shadow-sm"
-              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-              }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Resumen</span>
-          </button>
-          <button
-            onClick={() => setActiveTab("finanzas")}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${(activeTab === "finanzas" || activeTab === "ventas")
-              ? "bg-white text-black shadow-sm"
-              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-              }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>Finanzas</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-mono ${(activeTab === "finanzas" || activeTab === "ventas")
-              ? "bg-black/10 text-black font-bold"
-              : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/20"
-              }`}>
-              {selectedMonthSummary.label.split(" ")[0]} • {formatCurrency(financeConsolidatedStats.realNetProfit)}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveTab("cuentas")}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "cuentas"
-              ? "bg-white text-black shadow-sm"
-              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-              }`}
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span>Cuentas ({accounts.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab("vendedores")}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "vendedores"
-              ? "bg-white text-black shadow-sm"
-              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-              }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Revendedores ({sellers.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab("calendario")}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "calendario"
-              ? "bg-white text-black shadow-sm"
-              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-              }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Calendario</span>
-          </button>
-          <Link
-            href="/soporte-codigos"
-            target="_blank"
-            className="px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.05]"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Códigos</span>
-            <ExternalLink className="w-3 h-3 text-zinc-500" />
-          </Link>
-          <button
-            onClick={() => setActiveTab("todo")}
-            className={`ml-auto px-3.5 py-2 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${activeTab === "todo" ? "bg-white text-black" : "text-zinc-500 hover:text-zinc-200"
-              }`}
-          >
-            Todo
-          </button>
+            <button
+              onClick={() => setActiveTab("resumen")}
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "resumen"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Resumen</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("finanzas")}
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${(activeTab === "finanzas" || activeTab === "ventas")
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Finanzas</span>
+              <span className={`px-2 py-0.2 rounded-full text-[10px] font-mono ${(activeTab === "finanzas" || activeTab === "ventas")
+                ? "bg-black/10 text-black font-bold"
+                : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/20"
+                }`}>
+                {selectedMonthSummary.label.split(" ")[0]} • {formatCurrency(financeConsolidatedStats.realNetProfit)}
+              </span>
+            </button>
+            <button
+              onClick={() => setActiveTab("cuentas")}
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "cuentas"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                }`}
+            >
+              <Tv className="w-3.5 h-3.5" />
+              <span>Cuentas ({accounts.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("vendedores")}
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "vendedores"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Revendedores ({sellers.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("calendario")}
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 cursor-pointer ${activeTab === "calendario"
+                ? "bg-white text-black shadow-sm"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Calendario</span>
+            </button>
+            <Link
+              href="/soporte-codigos"
+              target="_blank"
+              className="px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Códigos</span>
+              <ExternalLink className="w-3 h-3 text-zinc-500" />
+            </Link>
+            <button
+              onClick={() => setActiveTab("todo")}
+              className={`ml-auto px-3.5 py-2 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${activeTab === "todo" ? "bg-white text-black" : "text-zinc-500 hover:text-zinc-200"
+                }`}
+            >
+              Todo
+            </button>
           </div>
           <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 rounded-r-full bg-gradient-to-l from-[#0D0D10] to-transparent sm:hidden" />
         </div>
@@ -4037,7 +4036,7 @@ export default function OwnerDashboard() {
                                   </span>
                                 ) : m.isBrandNewCleanMonth ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-500/40">
-                                    <Sparkles className="w-2.5 h-2.5" />
+                                    <CheckCircle2 className="w-2.5 h-2.5" />
                                     <span>Mes Nuevo ($0)</span>
                                   </span>
                                 ) : (
@@ -4580,7 +4579,7 @@ export default function OwnerDashboard() {
                   <div className="bg-[#141414] border border-[#2a2a2a] hover:border-zinc-700 rounded-xl p-3.5 sm:p-4 transition">
                     <div className="flex items-center justify-between text-xs text-zinc-400">
                       <span className="font-bold uppercase text-[10px] tracking-wider text-purple-400 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3" />
+                        <Tag className="w-3 h-3" />
                         <span>Publicidad &amp; Ads</span>
                       </span>
                       <span className="text-[11px] text-zinc-400 font-mono font-bold">
@@ -5073,7 +5072,7 @@ export default function OwnerDashboard() {
                 <div className="flex items-center gap-2.5 mb-1.5">
                   <div className="w-1.5 h-6 bg-[#E50914] rounded-full shadow-sm shadow-red-600/50" />
                   <h2 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-[#E50914]" />
+                    <Layers className="w-5 h-5 text-[#E50914]" />
                     <span>Catálogo Oficial de Servicios & Plataformas</span>
                     <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-sm bg-black/60 text-[#ff6666] border border-[#E50914]/30">
                       {catalogPlatforms.length} servicios
@@ -5292,9 +5291,9 @@ export default function OwnerDashboard() {
                   <option value="assigned">Ocupadas / Asignadas</option>
                   <option value="expiring">Por Vencer (≤ 7d) / Vencidas</option>
                   <option value="expired">Solo Ya Vencidas</option>
-                  <option value="verified">🟢 Funciona (Verificada)</option>
-                  <option value="payment_failed">🟡 Caída por pago / Revisar</option>
-                  <option value="failed">🔴 Caída o falla</option>
+                  <option value="verified">Funciona (Verificada)</option>
+                  <option value="payment_failed">Caída por pago / Revisar</option>
+                  <option value="failed">Caída o falla</option>
                 </select>
 
                 {/* Ordenamiento */}
@@ -5359,21 +5358,21 @@ export default function OwnerDashboard() {
                     onClick={() => handleBulkUpdateVerification("verified")}
                     className="px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-500/30 font-semibold transition"
                   >
-                    🟢 Marcar Funciona
+                    Marcar Funciona
                   </button>
                   <button
                     type="button"
                     onClick={() => handleBulkUpdateVerification("payment_failed")}
                     className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-500/30 font-semibold transition"
                   >
-                    🟡 Pago / Revisar
+                    Pago / Revisar
                   </button>
                   <button
                     type="button"
                     onClick={() => handleBulkUpdateVerification("failed")}
                     className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-500/30 font-semibold transition"
                   >
-                    🔴 Falla
+                    Marcar Falla
                   </button>
                   <button
                     type="button"
@@ -5522,7 +5521,7 @@ export default function OwnerDashboard() {
                                   type="button"
                                   onClick={() =>
                                     handleCopyText(
-                                      `📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n📅 Vence: ${formatDate(acc.expirationDate)}`,
+                                      `*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\nVence: ${formatDate(acc.expirationDate)}`,
                                       "Ficha de acceso"
                                     )
                                   }
@@ -5536,7 +5535,7 @@ export default function OwnerDashboard() {
                             )}
                             {acc.notes && (
                               <div className="text-[10px] text-zinc-400 mt-1 truncate max-w-[260px]" title={acc.notes}>
-                                📝 {acc.notes}
+                                Nota: {acc.notes}
                               </div>
                             )}
                           </td>
@@ -5549,7 +5548,7 @@ export default function OwnerDashboard() {
                                     type="button"
                                     onClick={() => handleToggleVerification(acc)}
                                     className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 hover:border-emerald-400 hover:scale-105 shadow-sm shadow-emerald-950/40 transition cursor-pointer"
-                                    title="🟢 Funciona / Verificada (Clic para cambiar a Caída por pago)"
+                                    title="Funciona / Verificada (Clic para cambiar a Caída por pago)"
                                   >
                                     <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/90 animate-pulse"></span>
                                     <span>Funciona</span>
@@ -5562,7 +5561,7 @@ export default function OwnerDashboard() {
                                     type="button"
                                     onClick={() => handleToggleVerification(acc)}
                                     className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-950/70 text-amber-300 border border-amber-500/30 hover:border-amber-400 hover:scale-105 shadow-sm shadow-amber-950/40 transition cursor-pointer"
-                                    title="🟡 Caída por pago / Revisar (Clic para cambiar a Caída o falla)"
+                                    title="Caída por pago / Revisar (Clic para cambiar a Caída o falla)"
                                   >
                                     <span className="w-2 h-2 rounded-full bg-amber-400 shadow-sm shadow-amber-400/90"></span>
                                     <span>Caída por pago</span>
@@ -5574,7 +5573,7 @@ export default function OwnerDashboard() {
                                   type="button"
                                   onClick={() => handleToggleVerification(acc)}
                                   className="whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-950/70 text-rose-300 border border-rose-500/30 hover:border-rose-400 hover:scale-105 shadow-sm shadow-rose-950/40 transition cursor-pointer"
-                                  title="🔴 Caída o falla (Clic para cambiar a Funciona)"
+                                  title="Caída o falla (Clic para cambiar a Funciona)"
                                 >
                                   <span className="w-2 h-2 rounded-full bg-rose-500 shadow-sm shadow-rose-500/90"></span>
                                   <span>Caída / Falla</span>
@@ -5846,115 +5845,115 @@ export default function OwnerDashboard() {
                 </button>
               </div>
             ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-6">
-              {sellers.map((s) => {
-                const assignedCount = accounts.filter(a => isAccountAssignedToSeller(a, s)).length;
-                const isSelected = selectedSellerForAccounts === s.id;
-                const sellerEmailDisplay = s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@hogarpro.com`;
-                return (
-                  <div
-                    key={s.id}
-                    className={`p-5 rounded-2xl flex flex-col justify-between transition-all duration-300 shadow-xl ${isSelected
-                      ? "bg-[#1f1416] border-2 border-[#E50914] shadow-2xl shadow-red-950/70"
-                      : "bg-[#141414] border border-[#2a2a2a] hover:border-[#E50914]/50"
-                      }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="font-black text-base text-white tracking-tight flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${isSelected ? "bg-[#E50914] animate-ping" : "bg-[#E50914]"}`} />
-                            <span>{s.name}</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-6">
+                {sellers.map((s) => {
+                  const assignedCount = accounts.filter(a => isAccountAssignedToSeller(a, s)).length;
+                  const isSelected = selectedSellerForAccounts === s.id;
+                  const sellerEmailDisplay = s.email || `${s.name.toLowerCase().replace(/\s+/g, "")}@hogarpro.com`;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`p-5 rounded-2xl flex flex-col justify-between transition-all duration-300 shadow-xl ${isSelected
+                        ? "bg-[#1f1416] border-2 border-[#E50914] shadow-2xl shadow-red-950/70"
+                        : "bg-[#141414] border border-[#2a2a2a] hover:border-[#E50914]/50"
+                        }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="font-black text-base text-white tracking-tight flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full ${isSelected ? "bg-[#E50914] animate-ping" : "bg-[#E50914]"}`} />
+                              <span>{s.name}</span>
+                            </div>
+                            <div className="text-xs text-[#ff6666] font-mono mt-1 font-semibold flex items-center gap-1.5">
+                              <span>{sellerEmailDisplay}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(sellerEmailDisplay, "Correo de acceso")}
+                                aria-label={`Copiar correo de acceso de ${s.name}`}
+                                className="text-zinc-400 hover:text-white p-0.5"
+                                title="Copiar correo de acceso"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <div className="text-[11px] text-zinc-400 mt-1 flex items-center gap-1.5">
+                              <Phone className="w-3 h-3 text-zinc-500 shrink-0" />
+                              <span>{s.phone}</span>
+                            </div>
                           </div>
-                          <div className="text-xs text-[#ff6666] font-mono mt-1 font-semibold flex items-center gap-1.5">
-                            <span>{sellerEmailDisplay}</span>
+                          <div className="flex flex-col items-end gap-1">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-950/70 text-emerald-400 border border-emerald-500/30">
+                              Activo
+                            </span>
+                            {isSelected && (
+                              <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-[#E50914] text-white shadow-sm">
+                                Abierto
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 pt-3.5 border-t border-[#262626] space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-zinc-400 text-xs font-medium">Asignadas:</span>
+                            <span className="font-black text-white bg-[#222222] px-2.5 py-0.5 rounded-md text-xs border border-zinc-700 font-mono">
+                              {assignedCount}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleCopyText(sellerEmailDisplay, "Correo de acceso")}
-                              aria-label={`Copiar correo de acceso de ${s.name}`}
-                              className="text-zinc-400 hover:text-white p-0.5"
-                              title="Copiar correo de acceso"
+                              onClick={() => handleOpenEditSeller(s)}
+                              className="px-2.5 py-1 text-xs text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg flex items-center gap-1 transition"
+                              title="Editar datos y clave del revendedor"
                             >
-                              <Copy className="w-3 h-3" />
+                              <Edit className="w-3 h-3" />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSeller(s.id, s.name)}
+                              className="px-2.5 py-1 text-xs text-red-400 hover:text-white bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 rounded-lg flex items-center gap-1 transition"
+                              title="Eliminar revendedor"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Eliminar</span>
                             </button>
                           </div>
-                          <div className="text-[11px] text-zinc-400 mt-1 flex items-center gap-1.5">
-                            <Phone className="w-3 h-3 text-zinc-500 shrink-0" />
-                            <span>{s.phone}</span>
-                          </div>
                         </div>
-                        <div className="flex flex-col items-end gap-1">
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-950/70 text-emerald-400 border border-emerald-500/30">
-                            Activo
-                          </span>
-                          {isSelected && (
-                            <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-[#E50914] text-white shadow-sm">
-                              Abierto
-                            </span>
-                          )}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSellerForAccounts(isSelected ? null : s.id);
+                            }}
+                            className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${isSelected
+                              ? "bg-[#E50914] text-white shadow-lg shadow-red-950/60"
+                              : "bg-[#202020] hover:bg-[#282828] text-white border border-[#333333]"
+                              }`}
+                          >
+                            <Tv className="w-3.5 h-3.5 text-[#E50914]" />
+                            <span>{isSelected ? "Ocultar Cuentas" : `Ver Cuentas (${assignedCount})`}</span>
+                          </button>
+                          <Link
+                            href={`/dashboard/seller?sellerId=${s.id}`}
+                            className="py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-gradient-to-r from-red-950/60 to-black hover:bg-red-900/40 text-red-200 border border-red-500/40 transition shadow-sm"
+                            title={`Simular el portal de vendedor tal como lo ve ${s.name}`}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-[#E50914]" />
+                            <span>Simular Portal</span>
+                          </Link>
                         </div>
                       </div>
                     </div>
-
-                    <div className="mt-4 pt-3.5 border-t border-[#262626] space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-zinc-400 text-xs font-medium">Asignadas:</span>
-                          <span className="font-black text-white bg-[#222222] px-2.5 py-0.5 rounded-md text-xs border border-zinc-700 font-mono">
-                            {assignedCount}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditSeller(s)}
-                            className="px-2.5 py-1 text-xs text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg flex items-center gap-1 transition"
-                            title="Editar datos y clave del revendedor"
-                          >
-                            <Edit className="w-3 h-3" />
-                            <span>Editar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSeller(s.id, s.name)}
-                            className="px-2.5 py-1 text-xs text-red-400 hover:text-white bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 rounded-lg flex items-center gap-1 transition"
-                            title="Eliminar revendedor"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Eliminar</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSellerForAccounts(isSelected ? null : s.id);
-                          }}
-                          className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${isSelected
-                            ? "bg-[#E50914] text-white shadow-lg shadow-red-950/60"
-                            : "bg-[#202020] hover:bg-[#282828] text-white border border-[#333333]"
-                            }`}
-                        >
-                          <Tv className="w-3.5 h-3.5 text-[#E50914]" />
-                          <span>{isSelected ? "Ocultar Cuentas" : `Ver Cuentas (${assignedCount})`}</span>
-                        </button>
-                        <Link
-                          href={`/dashboard/seller?sellerId=${s.id}`}
-                          className="py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-gradient-to-r from-red-950/60 to-black hover:bg-red-900/40 text-red-200 border border-red-500/40 transition shadow-sm"
-                          title={`Simular el portal de vendedor tal como lo ve ${s.name}`}
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-[#E50914]" />
-                          <span>Simular Portal</span>
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
             )}
 
             {/* PANEL DETALLADO DE CUENTAS ASIGNADAS AL VENDEDOR SELECCIONADO */}
@@ -6243,12 +6242,12 @@ export default function OwnerDashboard() {
 
                                 {buildWhatsAppUrl(
                                   activeSellerObj.phone,
-                                  `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n👤 ${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\n📅 Vence: ${formatDate(acc.expirationDate)}`
+                                  `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\n${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\nVence: ${formatDate(acc.expirationDate)}`
                                 ) && (
                                   <a
                                     href={buildWhatsAppUrl(
                                       activeSellerObj.phone,
-                                      `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n📺 *${acc.platform}*\n📧 Correo: ${acc.email}\n🔑 Clave: ${acc.password}\n👤 ${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\n📅 Vence: ${formatDate(acc.expirationDate)}`
+                                      `Hola ${activeSellerObj.name}, aquí tienes los datos de tu acceso:\n*${acc.platform}*\nCorreo: ${acc.email}\nClave: ${acc.password}\n${isPerScreenForSeller ? `Perfil(es): ${sellerScreens.map((s) => `#${s.screenNumber}`).join(", ")}` : "Cuenta completa"}\nVence: ${formatDate(acc.expirationDate)}`
                                     ) || "#"}
                                     target="_blank"
                                     rel="noopener noreferrer"
@@ -6805,106 +6804,106 @@ export default function OwnerDashboard() {
               const listAccounts = isShowingExpired ? expiredAccounts : expiringSoonAccounts;
 
               return (
-              <div className="p-5 rounded-2xl bg-[#141414] border border-[#2a2a2a]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#262626] mb-4">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-1.5 h-5 rounded-full ${isShowingExpired ? "bg-red-500" : "bg-amber-500"}`} />
-                    <h3 className="text-sm font-black text-white uppercase tracking-wider">
-                      {isShowingExpired
-                        ? `Cuentas Ya Vencidas (${expiredAccounts.length})`
-                        : `Cuentas que vencen en los próximos 7 días (${expiringSoonAccounts.length})`}
-                    </h3>
+                <div className="p-5 rounded-2xl bg-[#141414] border border-[#2a2a2a]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#262626] mb-4">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-1.5 h-5 rounded-full ${isShowingExpired ? "bg-red-500" : "bg-amber-500"}`} />
+                      <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                        {isShowingExpired
+                          ? `Cuentas Ya Vencidas (${expiredAccounts.length})`
+                          : `Cuentas que vencen en los próximos 7 días (${expiringSoonAccounts.length})`}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setCalendarListMode("expiring")}
+                        className={`px-3 py-1 rounded-lg font-bold transition ${!isShowingExpired ? "bg-amber-500 text-black" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
+                      >
+                        Próximos 7d ({expiringSoonAccounts.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarListMode("expired")}
+                        className={`px-3 py-1 rounded-lg font-bold transition ${isShowingExpired ? "bg-[#E50914] text-white" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
+                      >
+                        Ya Vencidas ({expiredAccounts.length})
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setCalendarListMode("expiring")}
-                      className={`px-3 py-1 rounded-lg font-bold transition ${!isShowingExpired ? "bg-amber-500 text-black" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
-                    >
-                      Próximos 7d ({expiringSoonAccounts.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCalendarListMode("expired")}
-                      className={`px-3 py-1 rounded-lg font-bold transition ${isShowingExpired ? "bg-[#E50914] text-white" : "bg-[#222222] text-zinc-300 hover:text-white"}`}
-                    >
-                      Ya Vencidas ({expiredAccounts.length})
-                    </button>
-                  </div>
+                  {listAccounts.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span>
+                        {isShowingExpired
+                          ? "Excelente. No hay cuentas vencidas pendientes por renovar."
+                          : "Todo al día. No hay cuentas por vencer en los próximos 7 días."}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      {listAccounts.map((acc) => {
+                        const exp = parseLocalDateOnly(acc.expirationDate) || new Date();
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        const diffDays = Math.round((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
+
+                        return (
+                          <div key={acc.id} className={`p-4 rounded-xl bg-[#181818] border flex flex-col justify-between shadow-lg ${isShowingExpired ? "border-red-500/35" : "border-amber-500/30"}`}>
+                            <div>
+                              <div className="flex items-center justify-between mb-2">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${acc.platformColor}`}>
+                                  {acc.platform}
+                                </span>
+                                {diffDays < 0 ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950 text-red-300 border border-red-500/30">
+                                    Hace {Math.abs(diffDays)} {Math.abs(diffDays) === 1 ? "día" : "días"}
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30">
+                                    {diffDays === 0 ? "Vence Hoy" : `En ${diffDays} días`}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-mono text-xs font-bold text-white break-all">{acc.email}</div>
+                              <div className="text-[11px] text-zinc-400 mt-1">
+                                Vendedor: <span className="text-zinc-200">{acc.seller}</span> • Vence: <span className={`font-mono font-bold ${isShowingExpired ? "text-red-400" : "text-amber-400"}`}>{formatDate(acc.expirationDate)}</span>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => {
+                                  window.open(`/soporte-codigos?email=${encodeURIComponent(acc.email.trim())}`, "_blank");
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-bold text-white bg-[#E50914] hover:bg-[#f40612] rounded-lg flex items-center gap-1 transition"
+                                title="Abrir extractor de códigos para esta cuenta"
+                              >
+                                <Zap className="w-3 h-3" />
+                                <span>Código</span>
+                              </button>
+                              <button
+                                onClick={() => handleOpenCreateSale(acc)}
+                                className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg"
+                              >
+                                Vender
+                              </button>
+                              <button
+                                onClick={() => handleOpenEditModal(acc, true)}
+                                title="Renovar fecha +1 mes en el mismo día"
+                                className="px-2.5 py-1 text-[11px] text-zinc-200 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg"
+                              >
+                                Renovar +1m
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-
-                {listAccounts.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span>
-                      {isShowingExpired
-                        ? "Excelente. No hay cuentas vencidas pendientes por renovar."
-                        : "Todo al día. No hay cuentas por vencer en los próximos 7 días."}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {listAccounts.map((acc) => {
-                      const exp = parseLocalDateOnly(acc.expirationDate) || new Date();
-                      const today = new Date();
-                      today.setHours(0, 0, 0, 0);
-                      const diffDays = Math.round((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
-
-                      return (
-                        <div key={acc.id} className={`p-4 rounded-xl bg-[#181818] border flex flex-col justify-between shadow-lg ${isShowingExpired ? "border-red-500/35" : "border-amber-500/30"}`}>
-                          <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${acc.platformColor}`}>
-                                {acc.platform}
-                              </span>
-                              {diffDays < 0 ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950 text-red-300 border border-red-500/30">
-                                  Hace {Math.abs(diffDays)} {Math.abs(diffDays) === 1 ? "día" : "días"}
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30">
-                                  {diffDays === 0 ? "Vence Hoy" : `En ${diffDays} días`}
-                                </span>
-                              )}
-                            </div>
-                            <div className="font-mono text-xs font-bold text-white break-all">{acc.email}</div>
-                            <div className="text-[11px] text-zinc-400 mt-1">
-                              Vendedor: <span className="text-zinc-200">{acc.seller}</span> • Vence: <span className={`font-mono font-bold ${isShowingExpired ? "text-red-400" : "text-amber-400"}`}>{formatDate(acc.expirationDate)}</span>
-                            </div>
-                          </div>
-
-                          <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => {
-                                window.open(`/soporte-codigos?email=${encodeURIComponent(acc.email.trim())}`, "_blank");
-                              }}
-                              className="px-2.5 py-1 text-[11px] font-bold text-white bg-[#E50914] hover:bg-[#f40612] rounded-lg flex items-center gap-1 transition"
-                              title="Abrir extractor de códigos para esta cuenta"
-                            >
-                              <Zap className="w-3 h-3" />
-                              <span>Código</span>
-                            </button>
-                            <button
-                              onClick={() => handleOpenCreateSale(acc)}
-                              className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg"
-                            >
-                              Vender
-                            </button>
-                            <button
-                              onClick={() => handleOpenEditModal(acc, true)}
-                              title="Renovar fecha +1 mes en el mismo día"
-                              className="px-2.5 py-1 text-[11px] text-zinc-200 hover:text-white bg-[#222222] hover:bg-zinc-700 rounded-lg"
-                            >
-                              Renovar +1m
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
               );
             })()}
 
@@ -7171,9 +7170,9 @@ export default function OwnerDashboard() {
                       onChange={(e) => setFormData({ ...formData, isVerified: e.target.value as any })}
                       className="w-full bg-[#121212] border border-[#2f2f2f] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#E50914] focus:ring-1 focus:ring-[#E50914]"
                     >
-                      <option value="verified">🟢 Funciona (Comprobada / Verificada)</option>
-                      <option value="payment_failed">🟡 Caída por pago o revisar</option>
-                      <option value="failed">🔴 Caída o falla</option>
+                      <option value="verified">Funciona (Comprobada / Verificada)</option>
+                      <option value="payment_failed">Caída por pago o revisar</option>
+                      <option value="failed">Caída o falla</option>
                     </select>
                   </div>
                   <div>
@@ -8308,13 +8307,13 @@ export default function OwnerDashboard() {
                       </button>
                       {buildWhatsAppUrl(
                         newSellerPhone,
-                        `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\n🔗 Portal: /login\n📧 Usuario: ${newSellerEmail}\n🔑 Contraseña: ${newSellerPassword}`
+                        `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\nPortal: /login\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`
                       ) && (
                         <a
                           href={
                             buildWhatsAppUrl(
                               newSellerPhone,
-                              `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\n🔗 Portal: /login\n📧 Usuario: ${newSellerEmail}\n🔑 Contraseña: ${newSellerPassword}`
+                              `Hola ${newSellerName || "revendedor"}, estos son tus accesos a HogarPro:\nPortal: /login\nUsuario: ${newSellerEmail}\nContraseña: ${newSellerPassword}`
                             ) || "#"
                           }
                           target="_blank"
@@ -8365,7 +8364,7 @@ export default function OwnerDashboard() {
 
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-red-600/20 text-[#E50914] flex items-center justify-center border border-red-500/30">
-                  <Sparkles className="w-5 h-5" />
+                  <Layers className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
@@ -9041,7 +9040,7 @@ export default function OwnerDashboard() {
 
                 <p className="text-[10px] text-zinc-400 flex items-start gap-1.5">
                   <Info className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
-                  <span>Tip: Si ya ingresaste el costo mensual individual dentro de cada cuenta o venta, no vuelvas a cargar esa misma compra aquí.</span>
+                  <span>Nota: Si ya ingresaste el costo mensual individual dentro de cada cuenta o venta, no vuelvas a cargar esa misma compra aquí.</span>
                 </p>
 
                 <div className="pt-3 border-t border-[#262626] flex justify-end gap-2">

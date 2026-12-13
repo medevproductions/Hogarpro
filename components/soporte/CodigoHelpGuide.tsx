@@ -13,7 +13,6 @@ import {
   Home,
   Plane,
   KeyRound,
-  Sparkles,
   ChevronDown,
   AlertTriangle
 } from "lucide-react";
@@ -52,7 +51,7 @@ export default function CodigoHelpGuide({
             step: 3,
             icon: <Search className="w-4 h-4 text-emerald-400" />,
             title: "Pulsa 'Extraer Códigos' en tu tarjeta",
-            desc: "En cada tarjeta verás el acceso directo a la Terminal de Códigos con el correo ya rellenado; elige la opción que pide Netflix.",
+            desc: "En cada tarjeta verás el acceso directo a Soporte de Códigos con el correo ya rellenado; elige la opción que pide Netflix.",
             highlight: "1 clic desde aquí"
           },
           {
@@ -75,7 +74,7 @@ export default function CodigoHelpGuide({
             step: 2,
             icon: <ArrowRightCircle className="w-4 h-4 text-blue-400" />,
             title: "Elige el tipo de solicitud correcto",
-            desc: "Selecciona si necesitas código de 4 dígitos, de 6 dígitos, enlace temporal de viaje o actualización de hogar. Si tienes dudas usa 'Detección Automática'.",
+            desc: "Selecciona si necesitas código de 4 dígitos, de 6 dígitos, enlace temporal de viaje o actualización de hogar. Si tienes dudas usa 'El Más Reciente'.",
             highlight: "Paso 1 arriba"
           },
           {
@@ -241,8 +240,8 @@ export default function CodigoHelpGuide({
 
               <div className="p-3 rounded-2xl bg-[#0D0D10] border border-white/[0.08]">
                 <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Detección Automática</span>
+                  <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>El Más Reciente</span>
                 </div>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
                   Recomendado si no estás seguro: entrega el correo más reciente válido de esa cuenta.

@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   AlertCircle,
   CheckCircle2,
-  Sparkles,
   User,
   Shield,
   Menu,
@@ -226,7 +225,7 @@ export default function HomeOrSellerCatalogPage() {
               Funciones
             </a>
             <Link href="/soporte-codigos" className="hover:text-white transition-colors">
-              Terminal de Códigos
+              Soporte de Códigos
             </Link>
           </nav>
 
@@ -324,7 +323,7 @@ export default function HomeOrSellerCatalogPage() {
                   onClick={() => setMobileNavOpen(false)}
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.05] transition"
                 >
-                  <span>Terminal de Códigos</span>
+                  <span>Soporte de Códigos</span>
                   <KeyRound className="w-4 h-4 text-emerald-400" />
                 </Link>
                 <Link
@@ -368,7 +367,7 @@ export default function HomeOrSellerCatalogPage() {
             <div className="lg:col-span-7 text-center lg:text-left">
               <div className="shp-animate-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-xs font-medium text-zinc-300 mb-6">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Infraestructura Stream &amp; Resellers • 2026</span>
+                <span>HogarPro • Gestión de Streaming</span>
               </div>
 
               <h1 className="shp-animate-in shp-delay-1 text-4xl sm:text-5xl lg:text-6xl xl:text-[62px] font-bold tracking-[-0.04em] leading-[1.03] text-white">
@@ -406,7 +405,7 @@ export default function HomeOrSellerCatalogPage() {
                   className="w-full sm:w-auto shp-pill-secondary px-6 py-3.5 text-sm"
                 >
                   <KeyRound className="w-4 h-4 text-emerald-400" />
-                  <span>Terminal de Códigos (Staff)</span>
+                  <span>Soporte de Códigos (Staff)</span>
                 </Link>
               </div>
               <p className="shp-animate-in shp-delay-3 text-[11px] sm:text-xs text-zinc-400 mt-3 max-w-xl mx-auto lg:mx-0">
@@ -699,7 +698,7 @@ export default function HomeOrSellerCatalogPage() {
         <section id="vista-previa" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
           <div className="shp-reveal text-center max-w-2xl mx-auto mb-10">
             <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-400">
-              Flujo Minimalista
+              Módulos del Sistema
             </span>
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-white mt-2">
               Control total sin pantallas recargadas.
@@ -944,12 +943,12 @@ export default function HomeOrSellerCatalogPage() {
       <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
           <div className="flex items-center gap-2 text-zinc-300 font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <Tv className="w-3.5 h-3.5 text-emerald-400" />
             <span>HogarPro Cloud © 2026. Todos los derechos reservados.</span>
           </div>
           <div className="flex items-center gap-5">
             <Link href="/soporte-codigos" className="hover:text-white transition">
-              Terminal de Códigos
+              Soporte de Códigos
             </Link>
             <Link href="/login" className="hover:text-white transition">
               Revendedores

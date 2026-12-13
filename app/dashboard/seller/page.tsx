@@ -612,7 +612,7 @@ export default function SellerLiveCodesPage() {
                 >
                   <div className="flex items-center gap-2.5">
                     <KeyRound className="w-4 h-4 text-emerald-400" />
-                    <span>Terminal de Códigos</span>
+                    <span>Soporte de Códigos</span>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
                 </Link>
@@ -726,7 +726,7 @@ export default function SellerLiveCodesPage() {
             >
               <div className="flex items-center gap-2.5">
                 <KeyRound className="w-4 h-4 text-emerald-400" />
-                <span>Terminal de Códigos</span>
+                <span>Soporte de Códigos</span>
               </div>
               <ExternalLink className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-200 transition" />
             </Link>
@@ -1108,7 +1108,7 @@ export default function SellerLiveCodesPage() {
                 </div>
                 <div>
                   <div className="text-xs font-semibold text-white">¿Necesitas consultar un código o enlace para tus clientes?</div>
-                  <div className="text-[11px] text-zinc-400">Abre directamente la Terminal de Códigos en vivo para buscar códigos OTP o enlaces.</div>
+                  <div className="text-[11px] text-zinc-400">Abre directamente Soporte de Códigos en vivo para buscar códigos OTP o enlaces.</div>
                 </div>
               </div>
               <Link
@@ -1117,7 +1117,7 @@ export default function SellerLiveCodesPage() {
                 className="shp-pill-primary px-4 py-2 text-xs shrink-0"
               >
                 <KeyRound className="w-3.5 h-3.5" />
-                <span>Abrir Terminal de Códigos</span>
+                <span>Abrir Soporte de Códigos</span>
                 <ExternalLink className="w-3 h-3" />
               </Link>
             </div>
@@ -1541,7 +1541,7 @@ export default function SellerLiveCodesPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white tracking-tight">
-                    Terminal de Códigos y Enlaces en Vivo
+                    Soporte de Códigos y Enlaces en Vivo
                   </h3>
                   <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
                     Consulta códigos de 4 o 6 dígitos, enlaces de Hogar o Acceso de Viaje sin pedir contraseñas de correo.
@@ -1553,7 +1553,7 @@ export default function SellerLiveCodesPage() {
                 target="_blank"
                 className="shp-pill-primary py-2.5 px-5 text-xs shrink-0"
               >
-                <span>Abrir Terminal de Códigos</span>
+                <span>Abrir Soporte de Códigos</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             </div>

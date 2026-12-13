@@ -216,7 +216,7 @@ export default function LoginPage() {
               ¿Nuevo revendedor? Crear cuenta
             </Link>
             <Link href="/soporte-codigos" className="text-emerald-400 hover:text-emerald-300 font-medium transition">
-              Ir a Terminal de Códigos →
+              Ir a Soporte de Códigos →
             </Link>
           </div>
         </div>

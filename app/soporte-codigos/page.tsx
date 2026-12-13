@@ -12,7 +12,6 @@ import {
   ExternalLink, 
   AlertCircle, 
   CheckCircle2, 
-  Sparkles,
   Home,
   Plane,
   ShieldCheck,
@@ -107,11 +106,11 @@ const ACTION_OPTIONS: ActionOption[] = [
   },
   {
     id: "auto",
-    label: "Detección Automática",
-    subtitle: "El más reciente enviado",
-    helperTip: "¿No sabes qué llegó? Busca automáticamente el último código o enlace válido recibido (últimos 15 min).",
-    badge: "Automático",
-    icon: <Sparkles className="w-4 h-4 text-amber-400" />
+    label: "El Más Reciente",
+    subtitle: "Último correo recibido",
+    helperTip: "¿No sabes qué llegó? Busca el último código o enlace válido recibido en los últimos 15 minutos.",
+    badge: "Reciente",
+    icon: <Search className="w-4 h-4 text-amber-400" />
   }
 ];
 
@@ -611,8 +610,8 @@ export default function SoporteCodigosPage() {
             errorType: "timeout",
             priorCode: preservedPriorCode,
             message: waitingForNewCode
-              ? `Aún no detectamos un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo envío en Netflix y pulsa "Volver a intentar".`
-              : `No encontramos todavía el correo de Netflix para '${cleanEmail}'. Revisa los puntos de abajo o prueba con Detección Automática.`
+              ? `Aún no recibimos un código nuevo distinto al anterior para '${cleanEmail}'. Solicita el nuevo envío en Netflix y pulsa "Volver a intentar".`
+              : `No encontramos todavía el correo de Netflix para '${cleanEmail}'. Revisa los puntos de abajo o prueba con "El Más Reciente".`
           });
         }
       }
@@ -739,7 +738,7 @@ export default function SoporteCodigosPage() {
                 <Lock className="w-5 h-5" />
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-white">
-                Terminal de Códigos
+                Soporte de Códigos
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
                 Acceso exclusivo para Revendedores y Administradores. Usa tus credenciales de HogarPro (no las de Netflix).
@@ -953,7 +952,7 @@ export default function SoporteCodigosPage() {
                   if (!activeOpt) return null;
                   return (
                     <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-[#070709] border border-white/[0.08] flex items-start gap-2 text-xs text-zinc-300 leading-relaxed">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                       <span>
                         <strong className="text-white">{activeOpt.label}:</strong> {activeOpt.helperTip}
                       </span>
@@ -1024,7 +1023,7 @@ export default function SoporteCodigosPage() {
                       >
                         <div className="px-3.5 py-2 bg-[#08080A] border-b border-white/10 flex items-center justify-between text-[11px] text-zinc-300">
                           <span className="flex items-center gap-1.5 font-medium text-emerald-400">
-                            <Sparkles className="w-3 h-3" />
+                            <Search className="w-3 h-3" />
                             <span>Cuentas sugeridas:</span>
                           </span>
                           <span className="text-[11px] text-zinc-400 font-mono">
@@ -1375,7 +1374,7 @@ export default function SoporteCodigosPage() {
                           <ul className="text-[11px] text-zinc-300 space-y-1 mb-3 list-disc list-inside">
                             <li>Confirma que ya pulsaste &quot;Enviar código / enlace&quot; dentro de Netflix.</li>
                             <li>Revisa que el correo esté exacto (incluyendo alias <span className="font-mono">+tag</span> si aplica).</li>
-                            <li>Si Netflix envió otro tipo de mensaje, prueba con Detección Automática.</li>
+                            <li>Si Netflix envió otro tipo de mensaje, prueba con &quot;El Más Reciente&quot;.</li>
                           </ul>
                         )}
 
@@ -1413,8 +1412,8 @@ export default function SoporteCodigosPage() {
                                   onClick={() => handleSearch(undefined, { overrideAction: "auto" })}
                                   className="px-3.5 py-2 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-emerald-200 font-medium text-xs transition inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Probar con Detección Automática</span>
+                                  <Search className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Buscar el Más Reciente</span>
                                 </button>
                               )}
                             </>
@@ -1435,7 +1434,7 @@ export default function SoporteCodigosPage() {
 
       {/* FOOTER */}
       <footer className="relative z-10 border-t border-white/[0.08] bg-[#060607] py-5 px-4 text-center text-xs text-zinc-400">
-        <p>© {new Date().getFullYear()} HogarPro Cloud. Terminal de Asistencia Técnica.</p>
+        <p>© {new Date().getFullYear()} HogarPro Cloud. Soporte de Códigos.</p>
       </footer>
     </div>
   );

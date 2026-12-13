@@ -18,7 +18,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "HogarPro — Plataforma de Streaming y Gestión",
-  description: "Plataforma minimalista de administración, finanzas mensuales y extracción de códigos en tiempo real.",
+  description: "Plataforma de administración, finanzas mensuales y extracción de códigos en tiempo real.",
 };
 
 export const viewport: Viewport = {
