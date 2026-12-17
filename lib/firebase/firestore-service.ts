@@ -74,7 +74,11 @@ export async function saveIncomingCodeToFirestore(payload: {
       const matchingPending = snapshot.docs
         .filter(d => {
           const data = d.data();
-          const matchesAction = !data.action_type || data.action_type === payload.action_type;
+          const recA = (data.action_type || "").toLowerCase();
+          const payA = (payload.action_type || "").toLowerCase();
+          const matchesAction = !recA || recA === payA ||
+            ((recA === "actualizar" || recA === "actualizar_hogar" || recA === "hogar" || recA === "household") &&
+             (payA === "actualizar" || payA === "actualizar_hogar" || payA === "hogar" || payA === "household"));
           return data.status === "pendiente" && matchesAction;
         })
         .sort((a, b) => {
@@ -208,7 +212,10 @@ export async function getRecentCodeFromFirestore(
       if (actionType && actionType !== "auto" && r.action_type) {
         const reqA = actionType.toLowerCase().replace(/_/g, "");
         const recA = r.action_type.toLowerCase().replace(/_/g, "");
+        const isReqHogar = reqA === "actualizar" || reqA === "actualizarhogar" || reqA === "hogar" || reqA === "household";
+        const isRecHogar = recA === "actualizar" || recA === "actualizarhogar" || recA === "hogar" || recA === "household" || recA.includes("primarylocation") || recA.includes("updatehousehold");
         const matches = reqA === recA ||
+          (isReqHogar && isRecHogar) ||
           (reqA.includes("hogar") && recA.includes("actualizar")) ||
           (reqA.includes("actualizar") && recA.includes("hogar")) ||
           (reqA.includes("temporal") && recA.includes("temporal")) ||
@@ -222,7 +229,7 @@ export async function getRecentCodeFromFirestore(
       // Validación estricta por tipo de acción
       if (actionType === "login_code" && !/^\d{4}$/.test(codeStr)) return false;
       if (actionType === "verification_code" && !/^\d{6}$/.test(codeStr)) return false;
-      if ((actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password") && !codeStr.startsWith("https://")) {
+      if ((actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password") && !/^https?:\/\//i.test(codeStr)) {
         return false;
       }
 

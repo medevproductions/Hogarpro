@@ -52,6 +52,12 @@ export function isCompatibleGuardAction(a?: string | null, b?: string | null): b
   const normB = (b || "").trim().toLowerCase();
   if (!normA || !normB) return true;
   if (normA === "auto" || normB === "auto") return true;
+  if (
+    (normA === "actualizar" && normB === "actualizar_hogar") ||
+    (normA === "actualizar_hogar" && normB === "actualizar")
+  ) {
+    return true;
+  }
   return normA === normB;
 }
 

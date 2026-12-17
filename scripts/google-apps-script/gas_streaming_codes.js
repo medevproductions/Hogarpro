@@ -84,7 +84,7 @@ function obtenerQueryKeywords(action) {
     case "verification_code":
       return '(subject:"código de verificación" OR subject:"codigo de verificacion" OR subject:"verificación" OR subject:"verification" OR subject:"código" OR subject:"codigo")';
     case "actualizar_hogar":
-      return '(subject:"hogar" OR subject:"actualizar" OR subject:"household")';
+      return '(subject:"hogar" OR subject:"actualizar" OR subject:"household" OR subject:"ubicación" OR subject:"ubicacion" OR subject:"location" OR subject:"principal" OR subject:"solicitud")';
     case "acceso_temporal":
       return '(subject:"temporal" OR subject:"viaje" OR subject:"travel")';
     case "reset_password":
@@ -146,7 +146,52 @@ function buscarCodigoNetflix(targetEmail, rawActionType, ignoreCode, minTimestam
   // Ordenar los hilos por fecha del último mensaje descendente
   threads.sort((a, b) => b.getLastMessageDate().getTime() - a.getLastMessageDate().getTime());
 
-  return procesarHilosNetflix(threads, cleanTarget, action, ignoreCode, minTimestamp, ignoreCodes);
+  const seenMsgIds = {};
+  const firstResult = procesarHilosNetflix(threads, cleanTarget, action, ignoreCode, minTimestamp, ignoreCodes, seenMsgIds);
+  if (firstResult && firstResult.success) {
+    return firstResult;
+  }
+
+  // Reintento dirigido solo para 'actualizar_hogar' cuando hay muchos mensajes/hilos de OTP previos o alias '+'
+  if (action === "actualizar_hogar" && (cleanTarget.includes("+") || threads.length >= 10)) {
+    const threadMap = {};
+    for (let i = 0; i < threads.length; i++) {
+      try { threadMap[threads[i].getId()] = true; } catch (e0) {}
+    }
+
+    const householdThreads = [];
+    const targetsToTry = cleanTarget.includes("+") && baseEmail !== cleanTarget
+      ? [cleanTarget, baseEmail]
+      : [cleanTarget];
+
+    for (let t = 0; t < targetsToTry.length; t++) {
+      const addr = targetsToTry[t];
+      const addrEnc = addr.replace("@", "%40");
+      try {
+        const qHogar = `("${addr}" OR to:"${addr}" OR "${addrEnc}") (${CONFIG.NETFLIX_FROM}) ${keywords}`.trim();
+        const found = GmailApp.search(qHogar, 0, 10);
+        if (found && found.length > 0) {
+          for (let f = 0; f < found.length; f++) {
+            const tid = found[f].getId ? found[f].getId() : ("idx_" + t + "_" + f);
+            if (!threadMap[tid]) {
+              threadMap[tid] = true;
+              householdThreads.push(found[f]);
+            }
+          }
+        }
+      } catch (eh) {}
+    }
+
+    if (householdThreads.length > 0) {
+      householdThreads.sort((a, b) => b.getLastMessageDate().getTime() - a.getLastMessageDate().getTime());
+      const retryResult = procesarHilosNetflix(householdThreads, cleanTarget, action, ignoreCode, minTimestamp, ignoreCodes, seenMsgIds);
+      if (retryResult && retryResult.success) {
+        return retryResult;
+      }
+    }
+  }
+
+  return firstResult;
 }
 
 function escapeRegExpGas(str) {
@@ -163,18 +208,25 @@ function contieneCorreoExacto(text, targetEmail) {
 /**
  * Procesa los mensajes de los hilos encontrados y extrae el resultado exacto
  */
-function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode, minTimestamp, ignoreCodes) {
+function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode, minTimestamp, ignoreCodes, seenMsgIds) {
   const allMessages = [];
+  const localMsgMap = {};
   for (let i = 0; i < threads.length; i++) {
     const msgs = threads[i].getMessages();
     for (let j = 0; j < msgs.length; j++) {
-      allMessages.push(msgs[j]);
+      const m = msgs[j];
+      const mid = m.getId ? m.getId() : (m.getDate().getTime() + "_" + i + "_" + j);
+      if (seenMsgIds && seenMsgIds[mid]) continue;
+      if (localMsgMap[mid]) continue;
+      localMsgMap[mid] = true;
+      allMessages.push(m);
     }
   }
 
-  // Ordenar de más nuevo a más viejo y limitar a los 15 más recientes para evitar consumo excesivo de memoria
+  // Ordenar de más nuevo a más viejo; para 'actualizar_hogar' revisar hasta 25 por si hay muchos códigos OTP previos en el hilo
   allMessages.sort((a, b) => b.getDate().getTime() - a.getDate().getTime());
-  const recentMessages = allMessages.slice(0, 15);
+  const msgLimit = requestedAction === "actualizar_hogar" ? 25 : 15;
+  const recentMessages = allMessages.slice(0, msgLimit);
 
   const now = new Date().getTime();
   const isNumberCode = (requestedAction === "login_code" || requestedAction === "verification_code");
@@ -201,6 +253,9 @@ function procesarHilosNetflix(threads, targetEmail, requestedAction, ignoreCode,
   // Búsqueda estricta en mensajes recientes asegurando que pertenezca EXACTAMENTE al destinatario objetivo
   for (let i = 0; i < recentMessages.length; i++) {
     const message = recentMessages[i];
+    if (seenMsgIds && message.getId) {
+      seenMsgIds[message.getId()] = true;
+    }
     const msgDate = message.getDate().getTime();
 
     // Descartar mensajes fuera de la ventana de tiempo o anteriores al mínimo solicitado
@@ -471,19 +526,7 @@ function extraerLinkNetflix(subject, body, htmlBody, action) {
 
   // 1. ACTUALIZAR HOGAR NETFLIX (LINK)
   if (action === "actualizar_hogar") {
-    // Buscar en HTML botón específico
-    const btn = cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household|email\/click|nmtr)[^"']*)["'][^>]*>[\s\S]*?(?:actualizar|hogar|sí|si|solicité|household|confirmar)[\s\S]*?<\/a>/i) ||
-                cleanHtml.match(/href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household)[^"']*)["']/i);
-    if (btn && btn[1]) {
-      const url = limpiarUrl(btn[1]);
-      if (url) return url;
-    }
-
-    const textLink = cleanBody.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:update-household|account\/update-household)[^\s"'<>]+)/i);
-    if (textLink && textLink[1]) {
-      const url = limpiarUrl(textLink[1]);
-      if (url) return url;
-    }
+    return extraerLinkActualizarHogar(subject, cleanBody, cleanHtml);
   }
 
   // 2. ACCESO TEMPORAL / VIAJE (LINK)
@@ -529,6 +572,209 @@ function limpiarUrl(url) {
     return null;
   }
   return clean;
+}
+
+function decodificarTextoHtmlHogar(text) {
+  if (!text) return "";
+  let decoded = String(text)
+    .replace(/&(?:zwnj|zwj|#8203|#8204|#8205);/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;|&#38;|&#x26;/gi, "&")
+    .replace(/&aacute;/gi, "á")
+    .replace(/&eacute;/gi, "é")
+    .replace(/&iacute;/gi, "í")
+    .replace(/&oacute;/gi, "ó")
+    .replace(/&uacute;/gi, "ú")
+    .replace(/&ntilde;/gi, "ñ")
+    .replace(/&iquest;/gi, "¿")
+    .replace(/&#(\d+);/g, function(_, num) {
+      const code = parseInt(num, 10);
+      return code > 0 ? String.fromCharCode(code) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, function(_, hex) {
+      const code = parseInt(hex, 16);
+      return code > 0 ? String.fromCharCode(code) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!decoded) {
+    const altRe = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+    let altMatch;
+    while ((altMatch = altRe.exec(String(text))) !== null) {
+      const altVal = (altMatch[1] || altMatch[2] || "").trim();
+      if (altVal && !/^(?:netflix|logo)$/i.test(altVal)) {
+        decoded = altVal;
+        break;
+      }
+    }
+  }
+  return decoded;
+}
+
+function normalizarTextoHogar(str) {
+  if (!str) return "";
+  return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function limpiarUrlHogar(rawUrl) {
+  if (!rawUrl) return null;
+  let candidate = String(rawUrl)
+    .replace(/=\r?\n/g, "")
+    .replace(/&amp;|&#38;|&#x26;/gi, "&")
+    .replace(/[).,;'"<>\]\s]+$/, "")
+    .trim();
+  if (candidate.toLowerCase().startsWith("http://")) {
+    candidate = "https://" + candidate.slice(7);
+  }
+  if (/url_logo|lkid=url_logo/i.test(candidate)) {
+    return null;
+  }
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)*netflix\.com(?:\/|$)/i.test(candidate)) {
+    return null;
+  }
+  const withoutOrigin = candidate.replace(/^https:\/\/([^\/?#]+)([^?#]*).*$/i, "$1|$2");
+  const parts = withoutOrigin.split("|");
+  const host = (parts[0] || "").toLowerCase();
+  const pathname = (parts[1] || "/").toLowerCase();
+
+  if (
+    host === "help.netflix.com" ||
+    pathname.startsWith("/help") ||
+    pathname.startsWith("/browse") ||
+    pathname.startsWith("/privacy") ||
+    pathname.startsWith("/legal") ||
+    pathname.startsWith("/terms") ||
+    pathname.indexOf("unsubscribe") !== -1 ||
+    pathname.startsWith("/notifications") ||
+    pathname.startsWith("/youraccount") ||
+    pathname.startsWith("/account/travel") ||
+    pathname.startsWith("/travel/verify") ||
+    pathname.startsWith("/verify-travel") ||
+    pathname.startsWith("/account/password") ||
+    pathname === "/password" ||
+    pathname.startsWith("/password/")
+  ) {
+    return null;
+  }
+  return candidate;
+}
+
+function extraerLinkActualizarHogar(subject, cleanBody, cleanHtml) {
+  const html = /href\s*=3d|https?[^\s]*=3d/i.test(cleanHtml || "")
+    ? String(cleanHtml || "").replace(/=3d/gi, "=")
+    : String(cleanHtml || "");
+  const body = /https?[^\s]*=3d/i.test(cleanBody || "")
+    ? String(cleanBody || "").replace(/=3d/gi, "=")
+    : String(cleanBody || "");
+
+  const ctxNorm = normalizarTextoHogar(decodificarTextoHtmlHogar((subject || "") + " " + body + " " + html));
+  const isExplicitTravel =
+    ctxNorm.includes("acceso temporal") ||
+    ctxNorm.includes("temporary access") ||
+    ctxNorm.includes("estas de viaje") ||
+    ctxNorm.includes("estoy de viaje") ||
+    ctxNorm.includes("you're traveling");
+  const isExplicitReset =
+    ctxNorm.includes("restablece tu contrasena") ||
+    ctxNorm.includes("restablecer contrasena") ||
+    ctxNorm.includes("reset your password") ||
+    ctxNorm.includes("cambiar contrasena");
+  const hasExplicitHogarPhrase =
+    ctxNorm.includes("actualizar tu hogar") ||
+    ctxNorm.includes("actualizar hogar") ||
+    ctxNorm.includes("update your netflix household") ||
+    ctxNorm.includes("update household") ||
+    ctxNorm.includes("confirmar ubicacion") ||
+    ctxNorm.includes("confirmar tu ubicacion") ||
+    ctxNorm.includes("confirm location") ||
+    ctxNorm.includes("update-household") ||
+    ctxNorm.includes("update-primary-location") ||
+    ctxNorm.includes("set-primary-location");
+  const hasGeneralHogarMention =
+    ctxNorm.includes("hogar") ||
+    ctxNorm.includes("household") ||
+    ctxNorm.includes("ubicacion principal") ||
+    ctxNorm.includes("primary location") ||
+    ctxNorm.includes("red del hogar") ||
+    (ctxNorm.includes("ubicacion") && (ctxNorm.includes("televisor") || ctxNorm.includes("tv")));
+  const isHouseholdEmail =
+    hasExplicitHogarPhrase || (hasGeneralHogarMention && !isExplicitTravel && !isExplicitReset);
+
+  const directPathRe = /^https:\/\/(?:[a-z0-9-]+\.)*netflix\.com\/(?:account\/)?(?:update-household|update-primary-location|set-primary-location|primary-location|household)(?:\/|\?|$)/i;
+  const trackingPathRe = /^https:\/\/(?:[a-z0-9-]+\.)*netflix\.com\/(?:email\/click|nmtr\b|lnktrk)/i;
+  const ctaLabelRe = /(?:^|[^a-z])(?:actualizar|hogar|si|fui\s+yo|envie|solicite|solicitud|confirmar|ubicacion|revisar|household|primary\s+location|yes|this\s+was\s+me|update|confirm|review)(?:[^a-z]|$)/i;
+  const skipLabelRe = /(?:privacidad|privacy|centro\s+de\s+ayuda|help\s+center|\bayuda\b|terminos|terms|cancelar\s+suscripci|unsubscribe|preferencias)/i;
+
+  let tier1Url = null;
+  let tier2Url = null;
+
+  // Analizar cada etiqueta <a> de forma segura con split para evitar cruzar etiquetas no cerradas o data-href
+  const anchorChunks = html.split(/<a(?=[\s>])/i);
+  for (let i = 1; i < anchorChunks.length; i++) {
+    const seg = anchorChunks[i].split(/<\/a>/i)[0] || "";
+    const tagEnd = seg.indexOf(">");
+    if (tagEnd === -1) continue;
+    const attrs = seg.slice(0, tagEnd);
+    const innerHtml = seg.slice(tagEnd + 1);
+
+    const hrefMatch = attrs.match(/(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/i);
+    if (!hrefMatch) continue;
+
+    const url = limpiarUrlHogar(hrefMatch[1] || hrefMatch[2] || hrefMatch[3] || "");
+    if (!url) continue;
+
+    const labelNorm = normalizarTextoHogar(decodificarTextoHtmlHogar(innerHtml));
+    if (labelNorm && skipLabelRe.test(labelNorm)) continue;
+
+    if (directPathRe.test(url)) {
+      if ((isExplicitTravel || isExplicitReset) && !hasExplicitHogarPhrase && !/update|set/i.test(url)) {
+        continue;
+      }
+      if (ctaLabelRe.test(labelNorm)) return url;
+      if (!tier1Url) tier1Url = url;
+      continue;
+    }
+
+    if (isHouseholdEmail && trackingPathRe.test(url) && labelNorm && ctaLabelRe.test(labelNorm)) {
+      if (!tier2Url) tier2Url = url;
+    }
+  }
+
+  if (tier1Url) return tier1Url;
+  if (tier2Url) return tier2Url;
+
+  // Respaldo global para URLs directas en HTML y texto plano
+  const directGlobalRe = /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/)?(?:update-household|update-primary-location|set-primary-location|primary-location|household)(?:\/[^\s"'<>)\]]*|\?[^\s"'<>)\]]*|(?=$|[\s"'<>)\]])))/gi;
+  const sources = [html, body];
+  for (let s = 0; s < sources.length; s++) {
+    let dMatch;
+    while ((dMatch = directGlobalRe.exec(sources[s])) !== null) {
+      const url = limpiarUrlHogar(dMatch[1]);
+      if (!url) continue;
+      if ((isExplicitTravel || isExplicitReset) && !hasExplicitHogarPhrase && !/update|set/i.test(url)) {
+        continue;
+      }
+      return url;
+    }
+  }
+
+  // Respaldo tracking en texto plano únicamente cuando el correo corresponde a Hogar
+  if (isHouseholdEmail) {
+    const trackingRe = /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:email\/click|nmtr|lnktrk)[^\s"'<>)\]]*)/gi;
+    let tMatch;
+    while ((tMatch = trackingRe.exec(body)) !== null) {
+      const url = limpiarUrlHogar(tMatch[1]);
+      if (!url) continue;
+      const before = normalizarTextoHogar(body.slice(Math.max(0, tMatch.index - 80), tMatch.index));
+      const around = normalizarTextoHogar(body.slice(Math.max(0, tMatch.index - 180), Math.min(body.length, tMatch.index + tMatch[0].length + 180)));
+      if (skipLabelRe.test(before)) continue;
+      if (ctaLabelRe.test(around)) return url;
+    }
+  }
+
+  return null;
 }
 
 /**

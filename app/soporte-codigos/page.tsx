@@ -172,9 +172,13 @@ export default function SoporteCodigosPage() {
       if (emailParam) {
         setEmail(cleanAccountEmail(emailParam));
       }
-      const actionParam = params.get("action") || params.get("actionType");
-      if (actionParam && ["login_code", "verification_code", "actualizar_hogar", "acceso_temporal", "reset_password", "auto"].includes(actionParam)) {
-        setSelectedAction(actionParam as ActionType);
+      const rawActionParam = (params.get("action") || params.get("actionType") || "").toLowerCase().trim();
+      const normalizedActionParam =
+        rawActionParam === "actualizar" || rawActionParam === "hogar" || rawActionParam === "household"
+          ? "actualizar_hogar"
+          : rawActionParam;
+      if (normalizedActionParam && ["login_code", "verification_code", "actualizar_hogar", "acceso_temporal", "reset_password", "auto"].includes(normalizedActionParam)) {
+        setSelectedAction(normalizedActionParam as ActionType);
       }
     }
 

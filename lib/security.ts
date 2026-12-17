@@ -138,7 +138,7 @@ export function getClientIp(req: NextRequest): string {
  */
 export function verifyWebhookSecret(authHeader: string | null): boolean {
   if (!authHeader) return false;
-  
+
   const expectedSecret = process.env.WEBHOOK_SECRET || "token_ultra_secreto_para_proteger_endpoint_de_codigos_2026";
   const cleanHeader = authHeader.replace(/^Bearer\s+/i, "").trim();
 
@@ -209,10 +209,13 @@ export function isValidEmail(email: string): boolean {
 export function sanitizeStreamingLink(url: string): string | null {
   if (!url || typeof url !== "string") return null;
   // 1. Limpiar espacios, decodificar entidades HTML completas y eliminar signos de puntuación pegados al final
-  const cleaned = url
+  let cleaned = url
     .trim()
-    .replace(/&amp;/g, "&")
-    .replace(/[).,;'"<>]+$/, "");
+    .replace(/&amp;|&#38;|&#x26;/gi, "&")
+    .replace(/[).,;'"<>\]\s]+$/, "");
+  if (cleaned.toLowerCase().startsWith("http://")) {
+    cleaned = "https://" + cleaned.slice(7);
+  }
 
   if (!cleaned.startsWith("https://")) return null;
 
