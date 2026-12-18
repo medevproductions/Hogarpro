@@ -54,8 +54,18 @@ export async function saveIncomingCodeToFirestore(payload: {
     const cleanEmail = payload.account_email.toLowerCase().trim();
     const rawCode = (payload.extracted_code || "").trim();
 
+    const rawPayAction = (payload.action_type || "").toLowerCase().trim();
+    const isResetSave =
+      rawPayAction === "reset_password" ||
+      rawPayAction === "reset-password" ||
+      rawPayAction === "clave" ||
+      rawPayAction === "password" ||
+      rawPayAction === "reset" ||
+      rawPayAction === "restablecer";
+    const isNonRootBrowseAllowed = isResetSave && !/^https?:\/\/[^\/?#]+\/browse\b/i.test(rawCode);
+
     // Descartar si el código contiene URL_LOGO o enlaces inválidos de navegación
-    if (rawCode.includes("URL_LOGO") || rawCode.includes("/browse?")) {
+    if (rawCode.includes("URL_LOGO") || (!isNonRootBrowseAllowed && rawCode.includes("/browse?"))) {
       return { success: false, error: "Enlace descartado por ser logotipo o URL no transaccional" };
     }
 
@@ -76,9 +86,12 @@ export async function saveIncomingCodeToFirestore(payload: {
           const data = d.data();
           const recA = (data.action_type || "").toLowerCase();
           const payA = (payload.action_type || "").toLowerCase();
+          const isResetAlias = (val: string) =>
+            val === "reset_password" || val === "reset-password" || val === "clave" || val === "password" || val === "reset" || val === "restablecer" || val === "cambiar clave" || val === "cambiar_clave" || val === "restablecer_contrasena";
           const matchesAction = !recA || recA === payA ||
             ((recA === "actualizar" || recA === "actualizar_hogar" || recA === "hogar" || recA === "household") &&
-             (payA === "actualizar" || payA === "actualizar_hogar" || payA === "hogar" || payA === "household"));
+             (payA === "actualizar" || payA === "actualizar_hogar" || payA === "hogar" || payA === "household")) ||
+            (isResetAlias(recA) && isResetAlias(payA));
           return data.status === "pendiente" && matchesAction;
         })
         .sort((a, b) => {
@@ -179,7 +192,10 @@ export async function getRecentCodeFromFirestore(
     if (snapshot.empty) return null;
 
     const now = Date.now();
-    const isLinkReq = actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password";
+    const resetAliases = new Set(["reset_password", "reset-password", "clave", "password", "reset", "restablecer", "cambiar clave", "cambiar_clave", "restablecer_contrasena"]);
+    const rawReqLower = (actionType || "").toLowerCase().trim();
+    const isResetReq = resetAliases.has(rawReqLower);
+    const isLinkReq = actionType === "actualizar_hogar" || actionType === "acceso_temporal" || isResetReq;
     const MAX_AGE_MS = isLinkReq ? (24 * 60 * 60 * 1000) : (15 * 60 * 1000);
     const rawIgnoreCodes = Array.isArray(options?.ignoreCodes)
       ? options.ignoreCodes.join(",")
@@ -204,18 +220,23 @@ export async function getRecentCodeFromFirestore(
       }
 
       // Descartar logotipos de Netflix o navegación general
-      if (codeStr.includes("URL_LOGO") || codeStr.includes("/browse?")) {
+      if (codeStr.includes("URL_LOGO") || (!isResetReq && codeStr.includes("/browse?"))) {
         return false;
       }
 
       // Solo aceptar si la acción solicitada coincide con la acción del registro (soporta aliases)
+      if (isResetReq && !r.action_type) {
+        return false;
+      }
       if (actionType && actionType !== "auto" && r.action_type) {
         const reqA = actionType.toLowerCase().replace(/_/g, "");
         const recA = r.action_type.toLowerCase().replace(/_/g, "");
+        const recLower = r.action_type.toLowerCase().trim();
         const isReqHogar = reqA === "actualizar" || reqA === "actualizarhogar" || reqA === "hogar" || reqA === "household";
         const isRecHogar = recA === "actualizar" || recA === "actualizarhogar" || recA === "hogar" || recA === "household" || recA.includes("primarylocation") || recA.includes("updatehousehold");
         const matches = reqA === recA ||
           (isReqHogar && isRecHogar) ||
+          (isResetReq && resetAliases.has(recLower)) ||
           (reqA.includes("hogar") && recA.includes("actualizar")) ||
           (reqA.includes("actualizar") && recA.includes("hogar")) ||
           (reqA.includes("temporal") && recA.includes("temporal")) ||
@@ -229,7 +250,7 @@ export async function getRecentCodeFromFirestore(
       // Validación estricta por tipo de acción
       if (actionType === "login_code" && !/^\d{4}$/.test(codeStr)) return false;
       if (actionType === "verification_code" && !/^\d{6}$/.test(codeStr)) return false;
-      if ((actionType === "actualizar_hogar" || actionType === "acceso_temporal" || actionType === "reset_password") && !/^https?:\/\//i.test(codeStr)) {
+      if ((actionType === "actualizar_hogar" || actionType === "acceso_temporal" || isResetReq) && !/^https?:\/\//i.test(codeStr)) {
         return false;
       }
 

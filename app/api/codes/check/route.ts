@@ -63,6 +63,55 @@ function isValidHouseholdLink(url: string): boolean {
   );
 }
 
+function isValidResetPasswordLink(url: string): boolean {
+  if (!url || /url_logo/i.test(url)) return false;
+  let parsedHost = "";
+  let parsedPath = "";
+  try {
+    const u = new URL(url);
+    parsedHost = u.hostname.toLowerCase();
+    parsedPath = u.pathname.toLowerCase();
+  } catch {
+    return false;
+  }
+  const lowerLink = url.toLowerCase();
+  const isAllowedDomain = parsedHost === "netflix.com" || parsedHost.endsWith(".netflix.com");
+  const isNotOtherAction =
+    isAllowedDomain &&
+    parsedHost !== "help.netflix.com" &&
+    !parsedPath.startsWith("/help") &&
+    !parsedPath.startsWith("/browse") &&
+    !parsedPath.startsWith("/privacy") &&
+    !parsedPath.startsWith("/legal") &&
+    !parsedPath.startsWith("/terms") &&
+    !parsedPath.includes("unsubscribe") &&
+    !parsedPath.startsWith("/notifications") &&
+    !parsedPath.startsWith("/youraccount") &&
+    !parsedPath.startsWith("/account/travel") &&
+    !parsedPath.startsWith("/travel/verify") &&
+    !parsedPath.startsWith("/verify-travel") &&
+    !parsedPath.startsWith("/account/update-primary-location") &&
+    !parsedPath.startsWith("/update-primary-location") &&
+    !parsedPath.startsWith("/set-primary-location") &&
+    !parsedPath.startsWith("/account/update-household") &&
+    !parsedPath.startsWith("/update-household");
+  return isNotOtherAction && (
+    parsedPath === "/password" ||
+    parsedPath.startsWith("/password/") ||
+    parsedPath.includes("/password") ||
+    parsedPath.startsWith("/account/password") ||
+    parsedPath.includes("reset-password") ||
+    parsedPath.startsWith("/loginhelp") ||
+    parsedPath.startsWith("/account/loginhelp") ||
+    parsedPath.includes("/loginhelp") ||
+    parsedPath.includes("email/click") ||
+    parsedPath.includes("/nmtr") ||
+    parsedPath.includes("/lnktrk") ||
+    lowerLink.includes("password?") ||
+    lowerLink.includes("reset-password")
+  );
+}
+
 interface SessionPayload {
   id: string;
   email: string;
@@ -238,16 +287,17 @@ export async function GET(req: NextRequest) {
             const isValidBaseLink = Boolean(
               verifiedLink &&
               !verifiedLink.includes("URL_LOGO") &&
-              (actionType === "actualizar_hogar" || !verifiedLink.includes("/browse?"))
+              (actionType === "actualizar_hogar" || actionType === "reset_password" || !verifiedLink.includes("/browse?"))
             );
-            if (verifiedLink && isValidBaseLink) {
+            const notIgnoredSanitized = verifiedLink && !(actionType === "reset_password" && ignoredSet.has(verifiedLink));
+            if (verifiedLink && isValidBaseLink && notIgnoredSanitized) {
               finalCode = verifiedLink;
               if (actionType === "actualizar_hogar") {
                 isValidForAction = isValidHouseholdLink(finalCode);
               } else if (actionType === "acceso_temporal") {
                 isValidForAction = finalCode.includes("travel") || finalCode.includes("verify") || finalCode.includes("email/click") || finalCode.includes("nmtr");
               } else if (actionType === "reset_password") {
-                isValidForAction = finalCode.includes("password") || finalCode.includes("email/click") || finalCode.includes("nmtr");
+                isValidForAction = isValidResetPasswordLink(finalCode);
               } else if (isAuto) {
                 isValidForAction = true;
               }
@@ -313,7 +363,9 @@ export async function GET(req: NextRequest) {
         const validFsLink = verified && (
           actionType === "actualizar_hogar"
             ? isValidHouseholdLink(verified)
-            : (!verified.includes("URL_LOGO") && !verified.includes("/browse?"))
+            : actionType === "reset_password"
+              ? isValidResetPasswordLink(verified)
+              : (!verified.includes("URL_LOGO") && !verified.includes("/browse?"))
         );
         if (validFsLink && verified && !ignoredSet.has(verified)) {
           return NextResponse.json({
@@ -321,7 +373,7 @@ export async function GET(req: NextRequest) {
             code: verified,
             email: cleanEmail,
             status: firestoreCode.status,
-            actionType: firestoreCode.action_type || actionType,
+            actionType: actionType === "reset_password" ? "reset_password" : (firestoreCode.action_type || actionType),
             timestamp: firestoreCode.updated_at || firestoreCode.created_at,
             source: "firestore"
           }, { headers: noCacheHeaders });
@@ -371,7 +423,7 @@ export async function GET(req: NextRequest) {
       const codeIsUrl = cached.code.startsWith("http://") || cached.code.startsWith("https://");
 
       let isCacheContentValid = false;
-      if (isLink && codeIsUrl && !cached.code.includes("URL_LOGO") && (actionType === "actualizar_hogar" || !cached.code.includes("/browse?"))) {
+      if (isLink && codeIsUrl && !cached.code.includes("URL_LOGO") && (actionType === "actualizar_hogar" || actionType === "reset_password" || !cached.code.includes("/browse?"))) {
         isCacheContentValid = true;
       } else if (actionType === "login_code" && !codeIsUrl && /^\d{4}$/.test(cached.code)) {
         isCacheContentValid = true;
@@ -387,10 +439,14 @@ export async function GET(req: NextRequest) {
           const validMemLink = safeLink && (
             actionType === "actualizar_hogar"
               ? isValidHouseholdLink(safeLink)
-              : true
+              : actionType === "reset_password"
+                ? isValidResetPasswordLink(safeLink)
+                : true
           );
           if (validMemLink && safeLink && !ignoredSet.has(safeLink)) {
-            const resolvedAction = cached.actionType || ((safeLink.toLowerCase().includes("household") || safeLink.toLowerCase().includes("primary-location")) ? "actualizar_hogar" : safeLink.includes("travel") ? "acceso_temporal" : actionType === "actualizar_hogar" ? "actualizar_hogar" : "reset_password");
+            const resolvedAction = actionType === "reset_password"
+              ? "reset_password"
+              : (cached.actionType || ((safeLink.toLowerCase().includes("household") || safeLink.toLowerCase().includes("primary-location")) ? "actualizar_hogar" : safeLink.includes("travel") ? "acceso_temporal" : actionType === "actualizar_hogar" ? "actualizar_hogar" : "reset_password"));
             return NextResponse.json({
               success: true,
               code: safeLink,

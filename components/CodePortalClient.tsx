@@ -146,11 +146,15 @@ export default function CodePortalClient({
           signal: controller.signal
         });
 
-        if (controller.signal.aborted || requestGenRef.current !== myGen || !isMounted) {
+        if (settled || controller.signal.aborted || requestGenRef.current !== myGen || !isMounted) {
           return;
         }
 
         const json = await res.json().catch(() => null);
+
+        if (settled || controller.signal.aborted || requestGenRef.current !== myGen || !isMounted) {
+          return;
+        }
 
         if (res.status === 401) {
           finishWithNotice(
@@ -181,12 +185,15 @@ export default function CodePortalClient({
           const clean = cleanCodeDisplay(json.code);
           if (clean) {
             settled = true;
+            const guardTs = actionType === "reset_password"
+              ? (json.receivedAt ? extractCodeTimestampMs(json.receivedAt, null) : 0)
+              : (extractCodeTimestampMs(json.receivedAt, json.timestamp) || Date.now());
             repeatGuardRef.current = appendCodeToRepeatGuard(
               repeatGuardRef.current,
               cleanEmail,
               json.actionType || actionType,
               clean,
-              extractCodeTimestampMs(json.receivedAt, json.timestamp) || Date.now()
+              guardTs
             );
             setStatusNotice(null);
             setReceivedCode(clean);
@@ -195,7 +202,7 @@ export default function CodePortalClient({
           }
         }
       } catch (err: any) {
-        if (err?.name !== "AbortError" && isMounted && requestGenRef.current === myGen) {
+        if (!settled && err?.name !== "AbortError" && isMounted && requestGenRef.current === myGen) {
           finishWithNotice(
             "network",
             "Error de conexión al consultar códigos. Revisa tu internet e intenta nuevamente."
@@ -207,12 +214,31 @@ export default function CodePortalClient({
     };
 
     checkCode();
+    const pollStartedAt = Date.now();
     let attempts = 0;
-    const maxAttempts = 15;
+    const maxAttempts = actionType === "reset_password" ? 12 : 15;
     const interval = setInterval(() => {
       if (settled) {
         clearInterval(interval);
         return;
+      }
+      if (actionType === "reset_password") {
+        if (Date.now() - pollStartedAt >= 48000) {
+          clearInterval(interval);
+          const isWaitingNew = Boolean(
+            repeatGuardRef.current &&
+              repeatGuardRef.current.email === cleanEmail &&
+              repeatGuardRef.current.ignoreCodes.length > 0
+          );
+          finishWithNotice(
+            "timeout",
+            isWaitingNew
+              ? `Aún no llega un enlace nuevo para '${cleanEmail}'. Solicita nuevamente en Netflix y pulsa "Volver a intentar".`
+              : `No encontramos un correo reciente de Netflix para '${cleanEmail}'. Verifica haberlo enviado o prueba el Portal Completo.`
+          );
+          return;
+        }
+        if (inFlight) return;
       }
       attempts++;
       if (attempts >= maxAttempts) {

@@ -47,6 +47,18 @@ export function extractCodeTimestampMs(
   return 0;
 }
 
+const RESET_PASSWORD_GUARD_ALIASES = new Set([
+  "reset_password",
+  "reset-password",
+  "clave",
+  "password",
+  "reset",
+  "restablecer",
+  "cambiar clave",
+  "cambiar_clave",
+  "restablecer_contrasena"
+]);
+
 export function isCompatibleGuardAction(a?: string | null, b?: string | null): boolean {
   const normA = (a || "").trim().toLowerCase();
   const normB = (b || "").trim().toLowerCase();
@@ -56,6 +68,9 @@ export function isCompatibleGuardAction(a?: string | null, b?: string | null): b
     (normA === "actualizar" && normB === "actualizar_hogar") ||
     (normA === "actualizar_hogar" && normB === "actualizar")
   ) {
+    return true;
+  }
+  if (RESET_PASSWORD_GUARD_ALIASES.has(normA) && RESET_PASSWORD_GUARD_ALIASES.has(normB)) {
     return true;
   }
   return normA === normB;

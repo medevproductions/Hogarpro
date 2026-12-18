@@ -176,7 +176,14 @@ export default function SoporteCodigosPage() {
       const normalizedActionParam =
         rawActionParam === "actualizar" || rawActionParam === "hogar" || rawActionParam === "household"
           ? "actualizar_hogar"
-          : rawActionParam;
+          : rawActionParam === "clave" ||
+            rawActionParam === "reset" ||
+            rawActionParam === "reset-password" ||
+            rawActionParam === "password" ||
+            rawActionParam === "restablecer" ||
+            rawActionParam === "cambiar_clave"
+            ? "reset_password"
+            : rawActionParam;
       if (normalizedActionParam && ["login_code", "verification_code", "actualizar_hogar", "acceso_temporal", "reset_password", "auto"].includes(normalizedActionParam)) {
         setSelectedAction(normalizedActionParam as ActionType);
       }
@@ -434,6 +441,8 @@ export default function SoporteCodigosPage() {
     const mySearchId = ++searchIdRef.current;
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    const searchStartedAt = Date.now();
+    let localPolling: NodeJS.Timeout | null = null;
 
     setIsSearching(true);
     setResult(null);
@@ -501,7 +510,9 @@ export default function SoporteCodigosPage() {
         if (res.ok && data && data.success && data.code) {
           const finalCode = String(data.code).trim();
           const isUrl = finalCode.startsWith("http://") || finalCode.startsWith("https://");
-          const msgTs = extractCodeTimestampMs(data.receivedAt, data.timestamp) || Date.now();
+          const msgTs = activeAction === "reset_password"
+            ? (data.receivedAt ? extractCodeTimestampMs(data.receivedAt, null) : 0)
+            : (extractCodeTimestampMs(data.receivedAt, data.timestamp) || Date.now());
           repeatGuardRef.current = appendCodeToRepeatGuard(
             repeatGuardRef.current,
             cleanEmail,
@@ -518,8 +529,8 @@ export default function SoporteCodigosPage() {
             receivedAt: data.receivedAt || data.timestamp || new Date().toISOString()
           });
           setIsSearching(false);
-          if (pollingRef.current) {
-            clearInterval(pollingRef.current);
+          if (pollingRef.current === localPolling) {
+            if (localPolling) clearInterval(localPolling);
             pollingRef.current = null;
           }
           return "done";
@@ -535,8 +546,8 @@ export default function SoporteCodigosPage() {
             message: data?.error || data?.message || "Tu sesión expiró o no está autorizada. Vuelve a iniciar sesión."
           });
           setIsSearching(false);
-          if (pollingRef.current) {
-            clearInterval(pollingRef.current);
+          if (pollingRef.current === localPolling) {
+            if (localPolling) clearInterval(localPolling);
             pollingRef.current = null;
           }
           return "done";
@@ -552,8 +563,8 @@ export default function SoporteCodigosPage() {
             message: data?.error || data?.message || "No se pudo completar la consulta en el servidor. Intenta nuevamente."
           });
           setIsSearching(false);
-          if (pollingRef.current) {
-            clearInterval(pollingRef.current);
+          if (pollingRef.current === localPolling) {
+            if (localPolling) clearInterval(localPolling);
             pollingRef.current = null;
           }
           return "done";
@@ -570,13 +581,15 @@ export default function SoporteCodigosPage() {
           message: "Error de conexión al consultar el servidor. Revisa tu internet e intenta nuevamente."
         });
         setIsSearching(false);
-        if (pollingRef.current) {
-          clearInterval(pollingRef.current);
+        if (pollingRef.current === localPolling) {
+          if (localPolling) clearInterval(localPolling);
           pollingRef.current = null;
         }
         return "done";
       } finally {
-        inFlightRef.current = false;
+        if (searchIdRef.current === mySearchId) {
+          inFlightRef.current = false;
+        }
       }
       return "pending";
     };
@@ -584,20 +597,56 @@ export default function SoporteCodigosPage() {
     const immediateStatus = await queryEndpoint();
     if (immediateStatus !== "pending" || searchIdRef.current !== mySearchId) return;
 
-    pollingRef.current = setInterval(async () => {
+    localPolling = setInterval(async () => {
       if (searchIdRef.current !== mySearchId || controller.signal.aborted) {
-        if (pollingRef.current) {
-          clearInterval(pollingRef.current);
+        if (localPolling) clearInterval(localPolling);
+        if (pollingRef.current === localPolling) {
           pollingRef.current = null;
         }
+        return;
+      }
+      if (activeAction === "reset_password" && Date.now() - searchStartedAt >= 48000) {
+        searchIdRef.current += 1;
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        controller.abort();
+        inFlightRef.current = false;
+        if (localPolling) clearInterval(localPolling);
+        if (pollingRef.current === localPolling) {
+          pollingRef.current = null;
+        }
+        const waitingForNewCode = Boolean(
+          previousVisibleCode ||
+          (repeatGuardRef.current &&
+            repeatGuardRef.current.email === cleanEmail &&
+            repeatGuardRef.current.ignoreCodes.length > 0)
+        );
+        setIsSearching(false);
+        setResult({
+          success: false,
+          email: cleanEmail,
+          errorType: "timeout",
+          priorCode: preservedPriorCode,
+          message: waitingForNewCode
+            ? `Aún no recibimos un enlace nuevo de contraseña para '${cleanEmail}'. Solicita el nuevo correo en Netflix y pulsa "Volver a intentar".`
+            : `No encontramos todavía el correo de restablecimiento para '${cleanEmail}'. Revisa los puntos de abajo o prueba con "El Más Reciente".`
+        });
         return;
       }
       if (inFlightRef.current) return;
       attempts++;
       const status = await queryEndpoint();
-      if (status !== "pending" || attempts >= maxAttempts) {
-        if (pollingRef.current) {
-          clearInterval(pollingRef.current);
+      if (searchIdRef.current !== mySearchId) {
+        if (localPolling) clearInterval(localPolling);
+        if (pollingRef.current === localPolling) {
+          pollingRef.current = null;
+        }
+        return;
+      }
+      if (status !== "pending" || attempts >= maxAttempts || (activeAction === "reset_password" && Date.now() - searchStartedAt >= 48000)) {
+        if (localPolling) clearInterval(localPolling);
+        if (pollingRef.current === localPolling) {
           pollingRef.current = null;
         }
         if (status === "pending" && searchIdRef.current === mySearchId) {
@@ -620,6 +669,7 @@ export default function SoporteCodigosPage() {
         }
       }
     }, 3000);
+    pollingRef.current = localPolling;
   };
 
   const handleCancelSearch = () => {
@@ -1145,7 +1195,7 @@ export default function SoporteCodigosPage() {
                         className="flex-1 py-3 px-5 rounded-full bg-white/85 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-wait"
                       >
                         <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                        <span className="truncate">Consultando ({secondsElapsed}s / ~36s)...</span>
+                        <span className="truncate">Consultando ({secondsElapsed}s / {selectedAction === "reset_password" ? "~48s" : "~36s"})...</span>
                       </button>
                       <button
                         type="button"
