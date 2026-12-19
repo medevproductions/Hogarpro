@@ -389,12 +389,200 @@ export function extractNetflixLinkOrCode(text: string, rawActionType?: string): 
 
   // 2. CÓDIGO DE ACCESO TEMPORAL (LINK)
   if (action === "acceso_temporal") {
-    const btnMatch = cleaned.match(/<a[^>]+href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel|email\/click|nmtr)[^"']*)["'][^>]*>[\s\S]*?(?:obtener|enviar|código|codigo|viaje|temporal|acceso|confirmar|travel|continuar)[\s\S]*?<\/a>/i) ||
-      cleaned.match(/<a[^>]+href=["'](https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)[^"']*)["']/i);
-    if (btnMatch && btnMatch[1]) return cleanUrl(btnMatch[1]);
+    const qpNormalized =
+      !/\bhref\s*=\s*["']/i.test(cleaned) && (/href\s*=3d/i.test(cleaned) || (!/<a\b/i.test(cleaned) && /https?[^\s]*=3d/i.test(cleaned)))
+        ? cleaned.replace(/=3d/gi, "=")
+        : cleaned;
 
-    const textMatch = cleaned.match(/(https:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)[^\s"'<>]+)/i);
-    if (textMatch && textMatch[1]) return cleanUrl(textMatch[1]);
+    const decodeTravelText = (val: string) => {
+      let txt = val
+        .replace(/&(?:zwnj|zwj|#8203|#8204|#8205);/gi, "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;|&#38;|&#x26;/gi, "&")
+        .replace(/&aacute;/gi, "á")
+        .replace(/&eacute;/gi, "é")
+        .replace(/&iacute;/gi, "í")
+        .replace(/&oacute;/gi, "ó")
+        .replace(/&uacute;/gi, "ú")
+        .replace(/&ntilde;/gi, "ñ")
+        .replace(/&#(\d+);/g, (_, num) => {
+          const c = parseInt(num, 10);
+          return c > 0 ? String.fromCharCode(c) : "";
+        })
+        .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+          const c = parseInt(hex, 16);
+          return c > 0 ? String.fromCharCode(c) : "";
+        })
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!txt) {
+        const altRe = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+        let altMatch: RegExpExecArray | null;
+        while ((altMatch = altRe.exec(val)) !== null) {
+          const altVal = (altMatch[1] || altMatch[2] || "").trim();
+          if (altVal && !/^(?:netflix|logo)$/i.test(altVal)) {
+            txt = altVal;
+            break;
+          }
+        }
+      }
+      return txt;
+    };
+
+    const collectImgAltText = (val: string) => {
+      const alts: string[] = [];
+      const altRe = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      let m: RegExpExecArray | null;
+      while ((m = altRe.exec(val)) !== null) {
+        const altVal = (m[1] || m[2] || "").trim();
+        if (altVal && !/^(?:netflix|logo)$/i.test(altVal)) {
+          alts.push(altVal);
+        }
+      }
+      return alts.join(" ");
+    };
+
+    const normalizeAccents = (s: string) =>
+      s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+    const cleanTravelUrl = (raw?: string): string | null => {
+      if (!raw) return null;
+      let u = raw
+        .replace(/=\r?\n/g, "")
+        .replace(/&amp;|&#38;|&#x26;/gi, "&")
+        .replace(/[).,;'"<>\]\s]+$/, "")
+        .trim();
+      if (u.toLowerCase().startsWith("http://")) {
+        u = "https://" + u.slice(7);
+      }
+      if (/url_logo|lkid=url_logo/i.test(u)) return null;
+      try {
+        const parsed = new URL(u);
+        const host = parsed.hostname.toLowerCase();
+        const pathname = parsed.pathname.toLowerCase();
+        if (host !== "netflix.com" && !host.endsWith(".netflix.com")) return null;
+        if (
+          host === "help.netflix.com" ||
+          pathname.startsWith("/help") ||
+          pathname.startsWith("/browse") ||
+          pathname.startsWith("/privacy") ||
+          pathname.startsWith("/legal") ||
+          pathname.startsWith("/terms") ||
+          pathname.includes("unsubscribe") ||
+          pathname.startsWith("/notifications") ||
+          pathname.startsWith("/youraccount") ||
+          pathname.startsWith("/account/password") ||
+          pathname === "/password" ||
+          pathname.startsWith("/password/") ||
+          pathname.startsWith("/account/update-primary-location") ||
+          pathname.startsWith("/update-primary-location") ||
+          pathname.startsWith("/set-primary-location") ||
+          pathname.startsWith("/account/update-household") ||
+          pathname.startsWith("/update-household")
+        ) {
+          return null;
+        }
+        return u;
+      } catch {
+        return null;
+      }
+    };
+
+    const ctxNorm = normalizeAccents(decodeTravelText(qpNormalized) + " " + collectImgAltText(qpNormalized));
+    const isExplicitReset =
+      ctxNorm.includes("restablece tu contrasena") ||
+      ctxNorm.includes("restablecer tu contrasena") ||
+      ctxNorm.includes("restablecer contrasena") ||
+      ctxNorm.includes("restablece la contrasena") ||
+      ctxNorm.includes("reset your password") ||
+      ctxNorm.includes("reset password") ||
+      ctxNorm.includes("password reset") ||
+      ctxNorm.includes("account/password") ||
+      ctxNorm.includes("reset-password") ||
+      ctxNorm.includes("password?");
+    const isExplicitHogar =
+      ctxNorm.includes("actualizar tu hogar") ||
+      ctxNorm.includes("actualizar hogar") ||
+      ctxNorm.includes("update your netflix household") ||
+      ctxNorm.includes("update household") ||
+      ctxNorm.includes("confirmar ubicacion") ||
+      ctxNorm.includes("confirmar tu ubicacion") ||
+      ctxNorm.includes("confirm location");
+    const hasExplicitTravel =
+      ctxNorm.includes("codigo de acceso temporal") ||
+      ctxNorm.includes("acceso temporal") ||
+      ctxNorm.includes("temporary access") ||
+      ctxNorm.includes("estas de viaje") ||
+      ctxNorm.includes("estoy de viaje") ||
+      ctxNorm.includes("you're traveling") ||
+      ctxNorm.includes("travel/verify") ||
+      ctxNorm.includes("verify-travel") ||
+      ctxNorm.includes("account/travel");
+    const hasGeneralTravel =
+      ctxNorm.includes("viaje") ||
+      ctxNorm.includes("travel") ||
+      ctxNorm.includes("temporal");
+    const isTravelContext =
+      hasExplicitTravel || (hasGeneralTravel && !isExplicitReset && !isExplicitHogar);
+
+    const directPathRe = /^https:\/\/(?:[a-z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)(?:\/|\?|$)/i;
+    const trackingPathRe = /^https:\/\/(?:[a-z0-9-]+\.)*netflix\.com\/(?:email\/click|nmtr\b|lnktrk)/i;
+    const ctaRe = /(?:^|[^a-z])(?:obtener|enviar|codigo|viaje|temporal|acceso|confirmar|continuar|travel|get\s+code|temporary)(?:[^a-z]|$)/i;
+    const skipRe = /(?:privacidad|privacy|centro\s+de\s+ayuda|help\s+center|\bayuda\b|terminos|terms|cancelar\s+suscripci|unsubscribe|preferencias)/i;
+
+    let tier1: string | null = null;
+    let tier2: string | null = null;
+    const chunks = qpNormalized.split(/<a(?=[\s>])/i);
+    for (let i = 1; i < chunks.length; i++) {
+      const seg = chunks[i].split(/<\/a>/i)[0] || "";
+      const tagEnd = seg.indexOf(">");
+      if (tagEnd === -1) continue;
+      const attrs = seg.slice(0, tagEnd);
+      const hm = attrs.match(/(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/i);
+      if (!hm) continue;
+
+      const candidate = cleanTravelUrl(hm[1] || hm[2] || hm[3]);
+      if (!candidate) continue;
+      const label = normalizeAccents(decodeTravelText(seg.slice(tagEnd + 1)));
+      if (label && skipRe.test(label)) continue;
+
+      if (directPathRe.test(candidate)) {
+        if (ctaRe.test(label)) return candidate;
+        if (!tier1) tier1 = candidate;
+        continue;
+      }
+      if (isTravelContext && !(isExplicitReset || isExplicitHogar) && trackingPathRe.test(candidate) && label && ctaRe.test(label)) {
+        if (!tier2) tier2 = candidate;
+      }
+    }
+
+    if (tier1) return tier1;
+    if (tier2) return tier2;
+
+    const directGlobalRe = /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:account\/travel\/verify|travel\/verify|verify-travel|account\/travel)(?:\/[^\s"'<>)\]]*|\?[^\s"'<>)\]]*|(?=$|[\s"'<>)\]])))/gi;
+    let dMatch: RegExpExecArray | null;
+    while ((dMatch = directGlobalRe.exec(qpNormalized)) !== null) {
+      const u = cleanTravelUrl(dMatch[1]);
+      if (u) return u;
+    }
+
+    if (isTravelContext && !(isExplicitReset || isExplicitHogar)) {
+      const textOnly = qpNormalized
+        .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, " ")
+        .replace(/<[^>]+>/g, " ");
+      const trackRe = /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*netflix\.com\/(?:email\/click|nmtr|lnktrk)[^\s"'<>)\]]*)/gi;
+      let tMatch: RegExpExecArray | null;
+      while ((tMatch = trackRe.exec(textOnly)) !== null) {
+        const u = cleanTravelUrl(tMatch[1]);
+        if (!u) continue;
+        const before = normalizeAccents(textOnly.slice(Math.max(0, tMatch.index - 80), tMatch.index));
+        const around = normalizeAccents(textOnly.slice(Math.max(0, tMatch.index - 180), Math.min(textOnly.length, tMatch.index + tMatch[0].length + 180)));
+        if (skipRe.test(before)) continue;
+        if (ctaRe.test(around)) return u;
+      }
+    }
   }
 
   // 3. REESTABLECER CONTRASEÑA (LINK)
